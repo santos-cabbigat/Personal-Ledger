@@ -152,7 +152,7 @@ test('the signed-out status check only contacts the public auth health endpoint 
   ]){response=input;assert.equal(await db.serviceStatus(),expected);}
 });
 
-test('public account activity keeps only codes and net amounts for the selected book, period and status', () => {
+test('public account activity shows movement across all account types for the selected book, period and status', () => {
   const app=read('docs/index.html').match(/<script>([\s\S]*?)<\/script>/)[1];
   const context=vm.createContext({
     window:{addEventListener(){}},location:{search:''},URLSearchParams,
@@ -165,13 +165,25 @@ test('public account activity keeps only codes and net amounts for the selected 
     {credit:11.32},{debit:1.12},{code:'4102',credit:4,summary:true},
     {code:'5101',type:'Expense',debit:2.30},{code:'5101',type:'Expense',credit:0.15},
     {date:'2026-10-05',credit:2},{sheetDraft:true,credit:3},
-    {type:'Asset',debit:100},{book:'Personal',credit:100}
+    {code:'1101',type:'Asset',debit:100},{code:'1101',type:'Asset',credit:100},
+    {code:'2201',type:'Liability',debit:5,credit:3},{code:'3101',type:'Equity',credit:7},
+    {code:'2202',type:'Liability'},{code:'1102',type:'Asset',debit:5,date:'2026-10-01'},
+    {book:'Personal',credit:100}
   ].map(line=>({...base,...line}));
   const activity=context.accountActivity(entries,'Community','2026-11','Posted only');
   assert.deepEqual(JSON.parse(JSON.stringify(activity)),{
-    rows:[{code:'4101',income:1020,expense:null},{code:'4102',income:400,expense:null},{code:'5101',income:null,expense:215}],
-    income:1420,expense:215
+    rows:[
+      {code:'1101',type:'Asset',debit:10000,credit:10000,change:0},
+      {code:'2201',type:'Liability',debit:500,credit:300,change:-200},
+      {code:'3101',type:'Equity',debit:0,credit:700,change:700},
+      {code:'4101',type:'Income',debit:112,credit:1132,change:1020},
+      {code:'4102',type:'Income',debit:0,credit:400,change:400},
+      {code:'5101',type:'Expense',debit:230,credit:15,change:215}
+    ],
+    debitTotal:10842,creditTotal:12547,income:1420,expense:215
   });
-  assert.equal(context.accountActivity(entries,'Community','','All balanced entries').income,1920);
+  const overall=context.accountActivity(entries,'Community','','All balanced entries');
+  assert.equal(overall.income,1920);
+  assert.equal(overall.rows.find(r=>r.code==='1102').change,500);
   assert.equal(context.accountActivity(entries,'Community','2025-11','Posted only').rows.length,0);
 });

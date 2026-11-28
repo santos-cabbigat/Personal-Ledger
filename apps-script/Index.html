@@ -1038,25 +1038,28 @@ function makeReportImage({book,periodLabel,asOf,opening,received,spent,income,ex
 }
 function accountActivity(entries,book,month,basis){
   const accounts=new Map();
-  let income=0,expense=0;
+  let debitTotal=0,creditTotal=0,income=0,expense=0;
   for(const row of entries){
     if(row.book!==book||(month&&!row.date.startsWith(month+'-')))continue;
     if(basis==='Posted only'&&row.sheetDraft)continue;
-    if(row.type!=='Income'&&row.type!=='Expense')continue;
+    const debit=Math.round((Number(row.debit)||0)*100),credit=Math.round((Number(row.credit)||0)*100);
+    if(!debit&&!credit)continue;
     const code=String(row.code??'').trim()||'Unassigned';
-    const account=accounts.get(code)||{code,income:null,expense:null};
-    const debit=Math.round(row.debit*100),credit=Math.round(row.credit*100);
-    if(row.type==='Income'){
-      account.income=(account.income??0)+credit-debit;
-      income+=credit-debit;
-    }else{
-      account.expense=(account.expense??0)+debit-credit;
-      expense+=debit-credit;
-    }
-    accounts.set(code,account);
+    const type=['Asset','Liability','Equity','Income','Expense'].includes(row.type)?row.type:'Other';
+    const key=JSON.stringify([code,type]);
+    const account=accounts.get(key)||{code,type,debit:0,credit:0,change:0};
+    const change=['Liability','Equity','Income'].includes(type)?credit-debit:debit-credit;
+    account.debit+=debit;
+    account.credit+=credit;
+    account.change+=change;
+    accounts.set(key,account);
+    debitTotal+=debit;
+    creditTotal+=credit;
+    if(type==='Income')income+=change;
+    if(type==='Expense')expense+=change;
   }
   const rows=[...accounts.values()].sort((a,b)=>a.code.localeCompare(b.code,'en',{numeric:true}));
-  return {rows,income,expense};
+  return {rows,debitTotal,creditTotal,income,expense};
 }
 const activityRowsPerImage=40;
 function makeActivityImage(activity,periodLabel,basis,page){
@@ -1065,36 +1068,42 @@ function makeActivityImage(activity,periodLabel,basis,page){
   const last=page===pages-1,width=900,pad=42,line=42;
   const tableEnd=182+Math.max(1,rows.length)*line;
   const canvas=document.createElement('canvas');
-  canvas.width=width;canvas.height=tableEnd+(last?140:52);
+  canvas.width=width;canvas.height=tableEnd+(last?210:52);
   const ctx=canvas.getContext('2d');
   const fill=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h)};
   const text=(value,x,y,size,maxWidth,color='#26332e',bold=false,align='left')=>{
     ctx.font=(bold?'bold ':'')+size+'px Arial, sans-serif';
     ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(value,x,y,maxWidth);
   };
-  const money=cents=>cents===null?'—':cents<0?'('+amount(-cents/100)+')':amount(cents/100);
-  const columns=(label,income,expense,y,bold=false)=>{
-    text(label,pad,y,22,230,'#26332e',bold);
-    text(income,563,y,22,275,'#26332e',bold,'right');
-    text(expense,width-pad,y,22,275,'#26332e',bold,'right');
+  const money=cents=>cents<0?'('+amount(-cents/100)+')':amount(cents/100);
+  const columns=(code,type,debit,credit,change,y,bold=false)=>{
+    text(code,pad,y,21,145,'#26332e',bold);
+    text(type,196,y,21,115,'#26332e',bold);
+    text(debit,488,y,21,172,'#26332e',bold,'right');
+    text(credit,672,y,21,172,'#26332e',bold,'right');
+    text(change,width-pad,y,21,174,'#26332e',bold,'right');
   };
   fill(0,0,width,canvas.height,'white');
   fill(0,0,width,128,'#184f49');
-  text('Income and expense activity',pad,58,40,width-2*pad,'white',true);
+  text('Account activity',pad,58,40,width-2*pad,'white',true);
   text(periodLabel+'  ·  '+basis+'  ·  Lao kip',pad,100,23,width-2*pad,'#e8eddf');
   fill(0,128,width,54,'#e8eddf');
-  columns('Account code','Income','Expenses',164,true);
+  columns('Account code','Type','Debits','Credits','Net change',164,true);
   rows.forEach((row,i)=>{
     const y=182+i*line;
     if(i%2)fill(0,y,width,line,'#f3f5f0');
-    columns(row.code,money(row.income),money(row.expense),y+29);
+    columns(row.code,row.type,money(row.debit),money(row.credit),money(row.change),y+29);
   });
-  if(!rows.length)text('No income or expenses for this period.',pad,212,22,width-2*pad);
+  if(!rows.length)text('No account movement for this period.',pad,212,22,width-2*pad);
   if(last){
     fill(0,tableEnd,width,52,'#e8eddf');
-    columns('Report totals',money(activity.income),money(activity.expense),tableEnd+34,true);
-    text('Surplus / (deficit)',pad,tableEnd+85,22,400);
-    text(money(activity.income-activity.expense),width-pad,tableEnd+85,24,390,'#184f49',true,'right');
+    columns('Report totals','',money(activity.debitTotal),money(activity.creditTotal),'',tableEnd+34,true);
+    const summary=[['Total income',activity.income],['Total expenses',activity.expense],['Surplus / (deficit)',activity.income-activity.expense]];
+    summary.forEach(([label,value],i)=>{
+      const y=tableEnd+85+i*36;
+      text(label,pad,y,22,400);
+      text(money(value),width-pad,y,24,390,'#184f49',i===2,'right');
+    });
   }
   text('Page '+(page+1)+' of '+pages,width-pad,canvas.height-18,18,220,'#68685c',false,'right');
   return canvas.toDataURL('image/png');
@@ -1121,7 +1130,7 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
     const navigation=(page>0?btn('Previous page',activityCommand+','+(page-1)+')'):'')+
       (page+1<pages?btn('Next page',activityCommand+','+(page+1)+')'):'');
     const actions='<div class="actions"><a class="link" download="'+filename+'" href="'+image+'">Save activity image</a>'+navigation+btn('Summary screenshot',command+',true)')+btn('Back to report',command+')')+'</div>';
-    dialog('Account activity screenshot',controls+'<img class="statementImage" src="'+image+'" alt="Income and expenses by account code for '+esc(label)+', page '+(page+1)+' of '+pages+'">'+actions);
+    dialog('Account activity screenshot',controls+'<img class="statementImage" src="'+image+'" alt="Debits, credits and net change by account code for '+esc(label)+', page '+(page+1)+' of '+pages+'">'+actions);
     return;
   }
   const chart=chartFor(book),accountMap=new Map(chart.filter(a=>a.use==='Posting').map(a=>[a.code,a]));
