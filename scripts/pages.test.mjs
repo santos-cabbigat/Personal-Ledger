@@ -151,3 +151,27 @@ test('the signed-out status check only contacts the public auth health endpoint 
     [{ok:false,status:540},'paused'],[{ok:false,status:503},'unavailable'],[new Error('network'),'unreachable']
   ]){response=input;assert.equal(await db.serviceStatus(),expected);}
 });
+
+test('public account activity keeps only codes and net amounts for the selected book, period and status', () => {
+  const app=read('docs/index.html').match(/<script>([\s\S]*?)<\/script>/)[1];
+  const context=vm.createContext({
+    window:{addEventListener(){}},location:{search:''},URLSearchParams,
+    document:{getElementById:()=>({addEventListener(){}}),addEventListener(){},querySelectorAll:()=>[]},
+    ledgerDb:{call(){},session:()=>new Promise(()=>{})}
+  });
+  vm.runInContext(app,context);
+  const base={book:'Community',type:'Income',date:'2026-11-03',code:'4101',credit:0,debit:0,name:'Private contributor',memo:'Private memo'};
+  const entries=[
+    {credit:11.32},{debit:1.12},{code:'4102',credit:4,summary:true},
+    {code:'5101',type:'Expense',debit:2.30},{code:'5101',type:'Expense',credit:0.15},
+    {date:'2026-10-05',credit:2},{sheetDraft:true,credit:3},
+    {type:'Asset',debit:100},{book:'Personal',credit:100}
+  ].map(line=>({...base,...line}));
+  const activity=context.accountActivity(entries,'Community','2026-11','Posted only');
+  assert.deepEqual(JSON.parse(JSON.stringify(activity)),{
+    rows:[{code:'4101',income:1020,expense:null},{code:'4102',income:400,expense:null},{code:'5101',income:null,expense:215}],
+    income:1420,expense:215
+  });
+  assert.equal(context.accountActivity(entries,'Community','','All balanced entries').income,1920);
+  assert.equal(context.accountActivity(entries,'Community','2025-11','Posted only').rows.length,0);
+});
