@@ -10,6 +10,7 @@ const css=await read('docs/ledger.css');
 const downloads=await read('docs/report-downloads.js');
 const email=await read('docs/access-email.js');
 const archiveBackend=await read('apps-script/PersonalArchive.gs');
+const syncBackend=await read('apps-script/PersonalSync.gs');
 const live=source.replace(/<link rel="(?:icon|apple-touch-icon)"[^>]*>\n/g,'').replace(/<link rel="stylesheet" href="ledger\.css(?:\?[^"]*)?">/,()=>'<style>'+css+'</style>')
   .replace(/<script src="report-downloads\.js(?:\?[^"]*)?"><\/script>/,()=>'<script>'+downloads+'</script>')
   .replace(/<script src="access-email\.js(?:\?[^"]*)?"><\/script>/,()=>'<script>'+email+'</script>')
@@ -22,7 +23,7 @@ const sequence=backend.slice(backend.indexOf('// Sequence is shared by both book
 await write(demoPath,demo+'\n\n'+sequence.trimEnd()+'\n');
 const single=backend.replace("properties.getProperty('LEDGER_ID')","properties.getProperty('LEDGER_ID') || '__WORKBOOK__'")
   .replace("HtmlService.createHtmlOutputFromFile('Index').getContent()",'LEDGER_HTML_')+
-  '\n'+reporting+'\n'+session+'\n'+archiveBackend+'\nconst LEDGER_HTML_ = '+JSON.stringify(live)+';\n';
+  '\n'+reporting+'\n'+session+'\n'+archiveBackend+'\n'+syncBackend+'\nconst LEDGER_HTML_ = '+JSON.stringify(live)+';\n';
 const js=value=>JSON.stringify(value).replaceAll('<','\\u003c');
 const installer=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Update Personal &amp; Business Ledger</title><style>body{max-width:42rem;margin:5vh auto;padding:1.2rem;font:17px/1.5 system-ui;color:#282d28;background:#f1ecdf}button{padding:.8rem 1rem;border:0;border-radius:.6rem;background:#075c58;color:#fffaf0;font:inherit}textarea{display:block;width:100%;height:8rem}[hidden]{display:none}</style>

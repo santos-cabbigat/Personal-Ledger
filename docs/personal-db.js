@@ -20,6 +20,8 @@ const ledgerDb=(()=>{
    const p=action==='state'?{}:['saveBookType','renameLedger'].includes(action)?{name:input}:input||{};
    return check(await client.rpc('personal_ledger',{action,p}));
  }
+ async function syncStatus(){return check(await client.rpc('personal_sync_status'));}
+ async function retrySync(){return check(await client.rpc('personal_sync_retry'));}
  async function serviceStatus(){
    const controller=new AbortController();
    const timeout=setTimeout(()=>controller.abort(),8000);
@@ -53,5 +55,5 @@ const ledgerDb=(()=>{
  async function forgot(email){return check(await client.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname+'?reset=1'}));}
  async function password(value){return check(await client.auth.updateUser({password:value}));}
  async function signOut(){return check(await client.auth.signOut({scope:'local'}));}
- return {isolated,embedded,serviceStatus,session,signIn,signInReviewer,assignedPassword,provisionReviewer,signup,forgot,password,signOut,call};
+ return {isolated,embedded,serviceStatus,session,signIn,signInReviewer,assignedPassword,provisionReviewer,signup,forgot,password,signOut,call,syncStatus,retrySync};
 })();

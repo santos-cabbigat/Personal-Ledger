@@ -864,6 +864,7 @@ function dbSettings(){
     settingRow('books','Book types',data.books.join(' · '),'onclick="booksSettings()"')):
     settingGroup('Book access',data.books.map(b=>'<div class="settingInfo"><strong>'+esc(b)+'</strong><span>'+(canEdit(b)?'Co-editor':'View only')+'</span></div>').join(''));
   const archive=manage?settingGroup('Storage and archive',
+    settingRow('status','Sheet synchronization','Review pending changes and retry failed events',preview?'disabled':'onclick="syncSettings()"')+
     settingRow('storage','Storage usage','',preview?'disabled':'onclick="storageSettings()"')+
     settingRow('archive','Manage archived entries','',preview?'disabled':'onclick="cleanupForm()"')+
     settingRow('sheet','Open Google Sheet archive','',preview?'disabled':'href="https://docs.google.com/spreadsheets/d/'+encodeURIComponent(data.ledgerId)+'/edit" target="_blank" rel="noopener"',!preview)):'';
@@ -874,6 +875,19 @@ function dbSettings(){
     settingRow('exit','Sign out','',preview?'disabled':'onclick="signOut()"'));
   settingsDialog('Settings','<div class="settingsGrid"><div>'+ledger+archive+'</div><div>'+device+account+'</div></div>'+
     (preview?'<p class="sub">Sample books only. Live account services require sign-in.</p>':''));
+}
+async function syncSettings(){
+  settingsDialog('Sheet synchronization','<div id="syncHealth" role="status">Checking…</div>',settings);
+  try{
+    const s=await ledgerDb.syncStatus();
+    el('syncHealth').innerHTML='<p>'+esc(s.active?'Event-driven sync active':'Sync setup pending')+'</p>'+
+      '<p>Pending: '+esc(s.pending)+' · Failed: '+esc(s.failed)+' · Conflicts: '+esc(s.conflicts)+
+      ' · Sheet errors: '+esc(s.sheetFailures)+'</p>'+btn('Retry synchronization','retrySheetSync()',true);
+  }catch(error){el('syncHealth').textContent=error.message;}
+}
+async function retrySheetSync(){
+  try{const s=await ledgerDb.retrySync();el('syncHealth').textContent='Retry requested for '+s.pending+' pending event(s).';}
+  catch(error){el('syncHealth').textContent=error.message;}
 }
 async function storageSettings(){
   settingsDialog('Storage usage','<div id="dbUsage" role="status">Checking…</div>',settings);
