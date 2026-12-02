@@ -108,6 +108,7 @@ function syncJournal_(sheet,event){
 function processPersonalSync(){
   const sheet=personalSyncOwner_(),lock=LockService.getScriptLock();
   if(!lock.tryLock(1000))return;
+  let processed=0;
   try{
     syncMissingAccounts_(sheet);
     for(let round=0;round<10;round++){
@@ -118,6 +119,7 @@ function processPersonalSync(){
           else if(event.operation==='catalog')syncMissingAccounts_(sheet);
           else syncJournal_(sheet,event);
           personalSyncRpc_('ack',{seq:event.seq,revision:event.revision,operation:event.operation,key:event.entry_key});
+          processed++;
         }catch(error){
           failed=true;
           personalSyncRpc_('fail',{seq:event.seq,revision:event.revision,error:String(error.message||error)});
@@ -127,6 +129,7 @@ function processPersonalSync(){
       if(failed || batch.length<20)break;
     }
   }finally{lock.releaseLock();}
+  if(processed)dailyPersonalArchive();
 }
 function doPost(e){
   const secret=PropertiesService.getScriptProperties().getProperty('PERSONAL_SYNC_SECRET');
