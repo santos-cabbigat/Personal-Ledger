@@ -433,7 +433,7 @@ function financial(data,{kind='Trial balance',book='',from='',to='',basis='All b
  return m;
 }
 function expense(entries,{book='',month}={}){const rows=entries.filter(r=>!r.sheetDraft&&r.type==='Expense'&&(!book||r.book===book)&&r.date.startsWith(month+'-')),m=model('Expense report',{book:book||'All books',month,basis:'Posted only'});m.headers=['Book','Account code','Account','Date','Entry ID','Description','Reference','Debit (LAK)','Credit / refund (LAK)','Net expense (LAK)'];m.moneyColumns=[7,8,9];m.summary=[['Entries represented',count(rows)],['Expense lines',rows.length],['Expense debit (LAK)',sum(rows,'debit')/100],['Refunds / credits (LAK)',sum(rows,'credit')/100],['Net expenses (LAK)',net(rows)/100]];const map=new Map();for(const r of rows){const k=JSON.stringify([r.book,r.code]);if(!map.has(k))map.set(k,[]);map.get(k).push(r);}for(const g of map.values()){g.forEach((r,i)=>{if(!i)m.groupRows.push(m.records.length);m.records.push([r.book,r.code,r.name,r.date,r.id,r.lineMemo||r.memo,r.reference||'',Number(r.debit)||0,Number(r.credit)||0,(cents(r.debit)-cents(r.credit))/100]);});total(m,[g[0].book,g[0].code,g[0].name,'','','Account total','',sum(g,'debit')/100,sum(g,'credit')/100,net(g)/100]);m.records.push([]);}return m;}
-function monthly(data,{book,month,basis}){const from=month+'-01',to=month+'-'+new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate(),m=financial(data,{kind:'Income and expenses',book,from,to,basis});m.name='Monthly financial report';m.scope.month=month;const accounts=new Set(data.accounts.filter(a=>(a.book===undefined||a.book===book)&&a.role==='Bank').map(a=>a.code)),all=data.entries.filter(r=>r.book===book&&(basis!=='Posted only'||!r.sheetDraft)),bank=all.filter(r=>accounts.has(r.code)),inMonth=bank.filter(r=>r.date.startsWith(month+'-')),opening=net(bank.filter(r=>r.date<from));m.summary.unshift(['Opening bank balance (LAK)',opening/100],['Bank receipts (LAK)',sum(inMonth,'debit')/100],['Bank payments (LAK)',sum(inMonth,'credit')/100],['Closing bank balance (LAK)',(opening+net(inMonth))/100]);m.summary.push(['Posted entries represented',count(all.filter(r=>!r.sheetDraft&&r.date.startsWith(month+'-')))],['Balanced draft groups',groups(all.filter(r=>r.sheetDraft&&r.date.startsWith(month+'-'))).length]);return m;}
+function monthly(data,{book,month,basis}){const from=month+'-01',to=month+'-'+new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate(),m=financial(data,{kind:'Income and expenses',book,from,to,basis});m.name='Monthly financial report';m.scope.month=month;const assets=new Set(data.accounts.filter(a=>(a.book===undefined||a.book===book)&&a.use==='Posting'&&a.type==='Asset').map(a=>a.code)),all=data.entries.filter(r=>r.book===book&&(basis!=='Posted only'||!r.sheetDraft)),assetLines=all.filter(r=>assets.has(r.code)),inMonth=assetLines.filter(r=>r.date.startsWith(month+'-')),opening=net(assetLines.filter(r=>r.date<from));m.summary.unshift(['Opening asset balance (LAK)',opening/100],['Asset additions (LAK)',sum(inMonth,'debit')/100],['Asset reductions (LAK)',sum(inMonth,'credit')/100],['Closing asset balance (LAK)',(opening+net(inMonth))/100]);m.summary.push(['Posted entries represented',count(all.filter(r=>!r.sheetDraft&&r.date.startsWith(month+'-')))],['Balanced draft groups',groups(all.filter(r=>r.sheetDraft&&r.date.startsWith(month+'-'))).length]);return m;}
 function rows(m){return [[m.name],...Object.entries(m.scope).map(([k,v])=>[{book:'Book',from:'From',to:'Through',basis:'Entry status',month:'Month'}[k]||k,v]),[],['Summary','Value'],...m.summary,[],m.headers,...m.records];}
 const xml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'');
 const column=n=>{let s='';for(n++;n;n=Math.floor(n/26)){n--;s=String.fromCharCode(65+n%26)+s;}return s;};
@@ -999,13 +999,13 @@ function makeReportImage({book,periodLabel,asOf,opening,received,spent,income,ex
   text(periodLabel+(asOf?'   ·   Transactions through '+asOf:''),pad,182,23,400,'#f4eddf');
   rect(0,235,width,7,'#a8c7ad');
   let y=288;
-  text('Closing bank balance',pad,y,24,600,teal);fit(money(opening+received-spent),pad,y+65,inner,62,700,ink);
+  text('Closing asset balance',pad,y,24,600,teal);fit(money(opening+received-spent),pad,y+65,inner,62,700,ink);
   y+=96;rect(pad,y,inner,98,'#e8eddf');
-  const metrics=[['Opening balance',opening],['Bank receipts',received],['Bank payments',spent]];
+  const metrics=[['Opening balance',opening],['Asset additions',received],['Asset reductions',spent]];
   metrics.forEach(([label,n],i)=>{const x=pad+18+i*inner/3;text(label,x,y+34,18,400,muted);fit(money(n),x,y+72,inner/3-32,27,700,ink)});
   y+=145;
   const wrap=(value,size,max)=>{font(size);const lines=[];let line='';for(const word of value.split(' ')){if(line&&ctx.measureText(line+' '+word).width>max){lines.push(line);line=word}else line+=(line?' ':'')+word}if(line)lines.push(line);return lines};
-  const summary=openingFunds>0?'Bank receipts include '+money(openingFunds)+' in opening funds brought forward.':'Net change in bank balance for '+periodLabel+'  ·  '+money(received-spent)+'.';
+  const summary=openingFunds>0?'Asset additions include '+money(openingFunds)+' in opening funds brought forward.':'Net change in assets for '+periodLabel+'  ·  '+money(received-spent)+'.';
   for(const line of wrap(summary,22,inner)){text(line,pad,y,22,400,muted);y+=30}
   y+=24;
   const detail=(title,total,items,empty)=>{
@@ -1137,7 +1137,7 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
   const groupMap=new Map(chart.filter(a=>a.use==='Group').map(a=>[a.code,a.name]));
   const entries=data.entries.filter(r=>r.book===book),included=entries.filter(r=>basis!=='Posted only'||!r.sheetDraft);
   const period=r=>r.date.slice(0,7)===month,inMonth=included.filter(period);
-  const banks=included.filter(r=>accountMap.get(r.code)?.role==='Bank');
+  const banks=included.filter(r=>accountMap.get(r.code)?.type==='Asset');
   const opening=banks.filter(r=>r.date.slice(0,7)<month).reduce((s,r)=>s+Math.round(r.debit*100)-Math.round(r.credit*100),0)/100;
   const movement=banks.filter(period),sum=(lines,side)=>lines.reduce((s,r)=>s+Math.round(r[side]*100),0)/100;
   const received=sum(movement,'debit'),spent=sum(movement,'credit');
@@ -1154,8 +1154,8 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
   const latest=inMonth.reduce((max,r)=>r.date>max?r.date:max,'');
   const openingFunds=groupEntries(inMonth).reduce((total,lines)=>{
     if(lines[0].summary)return total+Number(lines[0].openingAmount||0);
-    const bankLines=lines.filter(l=>accountMap.get(l.code)?.role==='Bank');
-    const other=lines.filter(l=>accountMap.get(l.code)?.role!=='Bank');
+    const bankLines=lines.filter(l=>accountMap.get(l.code)?.type==='Asset');
+    const other=lines.filter(l=>accountMap.get(l.code)?.type!=='Asset');
     if(!bankLines.length||!other.length||!other.every(l=>l.type==='Equity'&&/opening balance|beginning balance/i.test(l.name)))return total;
     return total+Math.max(0,sum(bankLines,'debit')-sum(bankLines,'credit'));
   },0);
@@ -1163,7 +1163,7 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
   monthlyExport=LedgerDownloads.monthly(data,{book,month,basis});
   const monthlyDownloads=btn('Download monthly report CSV','downloadMonthly()')+btn('Excel · highlighted',"downloadMonthly('xlsx')");
   const sheet='<article class="statement"><div class="statementHead"><small>MONTHLY FINANCIAL REPORT</small><h2>'+esc(book)+'</h2><p>'+esc(periodLabel)+' · Lao kip</p></div>'+
-    '<section><h3>Bank balance and activity</h3><div class="closing"><span>Closing bank balance</span><strong>'+esc(amount(opening+received-spent))+'</strong></div><div class="metrics">'+metric('Opening balance',opening)+metric('Bank receipts',received)+metric('Bank payments',spent)+'</div></section>'+
+    '<section><h3>Asset movement</h3><div class="closing"><span>Closing asset balance</span><strong>'+esc(amount(opening+received-spent))+'</strong></div><div class="metrics">'+metric('Opening balance',opening)+metric('Asset additions',received)+metric('Asset reductions',spent)+'</div></section>'+
     '<section><h3>Income and expenditure</h3><div class="metrics">'+metric('Total income',income)+metric('Total expenditure',expense)+metric('Surplus / (deficit)',income-expense)+'</div></section>'+
     '<section><h3>Income and expenditure by account</h3>'+(details||'<p>No income or expenses for this selection.</p>')+'</section>'+
     '<footer>Posted entries: '+postedCount+(pending?' · '+(basis==='Posted only'?'Balanced drafts excluded: ':'Balanced drafts included: ')+pending:'')+'</footer></article>';
@@ -1171,7 +1171,7 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
     const image=makeReportImage({book,periodLabel,asOf:displayDate(latest),opening,received,spent,income,expense,openingFunds,groups,postedCount,pending,basis});
     const file=(book+'-'+month+'-financial-update.png').replace(/[^a-z0-9._-]/gi,'-');
     const actions='<div class="actions"><a class="link" download="'+esc(file)+'" href="'+image+'">Save report image</a>'+activityButton+monthlyDownloads+btn('Show controls',command+',false)')+'</div>';
-    dialog('Monthly report',controls+'<img class="statementImage" src="'+image+'" alt="Monthly financial report for '+esc(book)+'. Closing bank balance: '+esc(amount(opening+received-spent))+'">'+actions);
+    dialog('Monthly report',controls+'<img class="statementImage" src="'+image+'" alt="Monthly financial report for '+esc(book)+'. Closing asset balance: '+esc(amount(opening+received-spent))+'">'+actions);
   }else dialog('Monthly report',controls+sheet+'<div class="actions">'+monthlyDownloads+btn('Summary screenshot',command+',true)',true)+activityButton+'</div>');
   el('modal').classList.toggle('reportClean',clean);
 }

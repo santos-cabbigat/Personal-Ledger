@@ -14,25 +14,26 @@ entry('split','2026-11-03','Personal','Split purchase',[['5100',20.01,0],['1500'
 entry('refund','2026-11-04','Personal','Refund',[['1110',2.01,0],['5100',0,2.01]]);
 entry('income','2026-11-01','Business','Other book',[['1100',50,0],['4100',0,50]]);
 entry('draft','2026-11-05','Personal','Draft',[['5100',30,0],['1110',0,30]],{sheetDraft:true});
+entry('transfer','2026-11-06','Personal','Move bank to cash',[['1100',100,0],['1110',0,100]]);
 const summary=(m,label)=>m.summary.find(r=>r[0]===label)?.[1];
 const params={book:'Personal',from:'2026-11-01',to:'2026-11-30',basis:'Posted only'};
 test('journal keeps split entries together, separates identical IDs across books and supplies exact entry and report totals',()=>{
- const m=D.journal(data.entries);assert.equal(summary(m,'Entry groups'),6);assert.equal(summary(m,'Debit less credit (LAK)'),0);
+ const m=D.journal(data.entries);assert.equal(summary(m,'Entry groups'),7);assert.equal(summary(m,'Debit less credit (LAK)'),0);
  const rows=m.records.filter(r=>r[0]==='split');assert.equal(rows.length,4);assert.equal(rows[3][7],120.03);assert.equal(rows[3][8],120.03);
- assert.equal(m.groupRows.length,6);assert.equal(m.totalRows.length,6);assert.equal(summary(m,'Balanced draft groups'),1);
+ assert.equal(m.groupRows.length,7);assert.equal(m.totalRows.length,7);assert.equal(summary(m,'Balanced draft groups'),1);
 });
 test('trial balance carries the opening, nets refunds in integer cents and excludes other books, dates and drafts',()=>{
  const m=D.financial(data,{...params,kind:'Trial balance'});assert.equal(summary(m,'Opening debit (LAK)'),1000);assert.equal(summary(m,'Opening credit (LAK)'),1000);assert.equal(summary(m,'Closing difference (LAK)'),0);
- const bank=m.records.find(r=>r[1]==='1110');assert.equal(bank[7],1381.98);assert.equal(bank[5],502.01);assert.equal(bank[6],120.03);
+ const bank=m.records.find(r=>r[1]==='1110');assert.equal(bank[7],1281.98);assert.equal(bank[5],502.01);assert.equal(bank[6],220.03);
  const supplies=m.records.find(r=>r[1]==='5100');assert.equal(supplies[7],18);assert(!m.records.some(r=>r[0]==='Business'));
 });
 test('each report has its own content and summary, ledger retains IDs and running balances',()=>{
  const pl=D.financial(data,{...params,kind:'Income and expenses'});assert.equal(summary(pl,'Income (LAK)'),500);assert.equal(summary(pl,'Expenses (LAK)'),18);assert.equal(summary(pl,'Net income / (loss) (LAK)'),482);
  const bs=D.financial(data,{...params,kind:'Balance sheet'});assert.equal(summary(bs,'Assets (LAK)'),1482);assert.equal(summary(bs,'Balance sheet difference (LAK)'),0);
- const gl=D.financial(data,{...params,kind:'General ledger'});assert(gl.headers.includes('Entry ID'));assert.equal(gl.records.find(r=>r[1]==='1110'&&r[4]==='refund')[9],1381.98);assert.equal(summary(gl,'Period journal lines'),7);
+ const gl=D.financial(data,{...params,kind:'General ledger'});assert(gl.headers.includes('Entry ID'));assert.equal(gl.records.find(r=>r[1]==='1110'&&r[4]==='refund')[9],1381.98);assert.equal(summary(gl,'Period journal lines'),9);
  const fixed=D.financial(data,{...params,kind:'Fixed assets',assetKeys:[JSON.stringify(['Personal','1500'])]});assert.equal(summary(fixed,'Closing carrying balance (LAK)'),100.02);assert.equal(summary(fixed,'Selected fixed asset accounts'),1);assert(!fixed.records.some(r=>r[1]==='1110'));
  const exp=D.expense(data.entries,{book:'Personal',month:'2026-11'});assert.equal(summary(exp,'Net expenses (LAK)'),18);assert.equal(summary(exp,'Refunds / credits (LAK)'),2.01);
- const month=D.monthly(data,{book:'Personal',month:'2026-11',basis:'Posted only'});assert.equal(summary(month,'Closing bank balance (LAK)'),1381.98);assert.equal(month.scope.to,'2026-11-30');assert.equal(summary(month,'Net income / (loss) (LAK)'),482);
+ const month=D.monthly(data,{book:'Personal',month:'2026-11',basis:'Posted only'});assert.equal(summary(month,'Opening asset balance (LAK)'),1000);assert.equal(summary(month,'Asset additions (LAK)'),702.03);assert.equal(summary(month,'Asset reductions (LAK)'),220.03);assert.equal(summary(month,'Closing asset balance (LAK)'),1482);assert.equal(month.scope.to,'2026-11-30');assert.equal(summary(month,'Net income / (loss) (LAK)'),482);
  const a=D.accounts(data,'Personal');assert.equal(summary(a,'Accounts'),6);assert(a.records.every(r=>r[0]==='Personal'));
 });
 test('styled Excel is a real ZIP workbook, preserves text IDs and safely stores formula-like descriptions as text',async()=>{

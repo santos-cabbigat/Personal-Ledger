@@ -135,11 +135,11 @@ function buildMonthSheet_(sheet,initialBook){
   if(!['All balanced entries','Posted only'].includes(basis.getDisplayValue()))basis.setValue('All balanced entries');
   tab.getRange('A4:D4').setBackground(pale).setFontWeight('bold');tab.setRowHeight(4,32);
   const sum=(col,when,filter,value)=>'SUMIFS('+source+col+'2:'+col+','+source+'A2:A,$A$4,'+source+'N2:N,IF($D$4="Posted only","Posted","<>Review"),'+source+'E2:E,"' + (when==='prior'?'<':'<=') + '"&'+(when==='prior'?'(EOMONTH($C$4,-1)+1)':'EOMONTH($C$4,0)')+(when==='month'?','+source+'E2:E,">"&EOMONTH($C$4,-1)':'')+','+source+filter+'2:'+filter+',"'+value+'")';
-  merge('A5:D5').setFormula('="Net change in bank balance for "&TEXT(C4,"mmmm yyyy")&"  ·  ₭"&TEXT(B8-C8,"#,##0;(#,##0);0")').setFontColor(ink).setFontSize(11).setWrap(true);
+  merge('A5:D5').setFormula('="Net change in assets for "&TEXT(C4,"mmmm yyyy")&"  ·  ₭"&TEXT(B8-C8,"#,##0;(#,##0);0")').setFontColor(ink).setFontSize(11).setWrap(true);
   tab.setRowHeight(5,42);
-  band('A6:D6','BANK BALANCE AND ACTIVITY',navy);
-  tab.getRange('A7:D7').setValues([['Opening balance','Bank receipts','Bank payments','Closing bank balance']]).setFontColor(violet).setFontWeight('bold');
-  tab.getRange('A8:D8').setFormulas([['='+sum('I','prior','M','Bank')+'-'+sum('J','prior','M','Bank'),'='+sum('I','month','M','Bank'),'='+sum('J','month','M','Bank'),'=A8+B8-C8']]).setBackground('#f1ecdf').setFontSize(15).setFontWeight('bold');tab.getRange('D8').setBackground(aqua);tab.setRowHeight(8,39);
+  band('A6:D6','ASSET MOVEMENT',navy);
+  tab.getRange('A7:D7').setValues([['Opening balance','Asset additions','Asset reductions','Closing asset balance']]).setFontColor(violet).setFontWeight('bold');
+  tab.getRange('A8:D8').setFormulas([['='+sum('I','prior','D','Asset')+'-'+sum('J','prior','D','Asset'),'='+sum('I','month','D','Asset'),'='+sum('J','month','D','Asset'),'=A8+B8-C8']]).setBackground('#f1ecdf').setFontSize(15).setFontWeight('bold');tab.getRange('D8').setBackground(aqua);tab.setRowHeight(8,39);
   band('A10:D10','INCOME AND EXPENDITURE',navy);
   tab.getRange('A11:D11').setValues([['Total income','Total expenditure','Surplus / (deficit)','Journal entries']]).setFontColor(violet).setFontWeight('bold');
   const count='COUNTUNIQUEIFS('+source+'F2:F,'+source+'A2:A,$A$4,'+source+'E2:E,">"&EOMONTH($C$4,-1),'+source+'E2:E,"<="&EOMONTH($C$4,0),'+source+'F2:F,"<>",'+source+'N2:N,';
