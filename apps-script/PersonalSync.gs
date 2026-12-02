@@ -95,7 +95,10 @@ function syncJournal_(sheet,event){
     return;
   }
   props.setProperty('SYNC_INFLIGHT_'+entry.key,marker);
-  const start=tab.getLastRow()+1;
+  // Report formulas can fill column R far below the visible journal. Append
+  // after the last journal cell in A:O, not after the last formula row.
+  const occupied=last>1?tab.getRange(2,1,last-1,15).getValues():[];
+  const start=occupied.reduce((row,cells,i)=>cells.some(value=>value!==''&&value!==null)?i+2:row,1)+1;
   if(tab.getMaxRows()<start+expected.length-1)tab.insertRowsAfter(tab.getMaxRows(),start+expected.length-1-tab.getMaxRows());
   tab.getRange(start,1,expected.length,15).setValues(expected);
   tab.getRange(start,19,expected.length,1).setValues(expected.map(()=>[marker]));
