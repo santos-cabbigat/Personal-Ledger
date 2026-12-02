@@ -237,7 +237,7 @@ function personalSheetChange(e){
   finally{lock.releaseLock();}
 }
 function configurePersonalSync(){
-  const sheet=personalSyncOwner_(),url=ScriptApp.getService().getUrl();
+  const sheet=personalSyncOwner_(),url='https://script.google.com/macros/s/AKfycbwzXcFQHMsQG3Ox1yPHE_2WAY3KdL38mx9UYHXOP8OsVAP9e4CP9YwrXo5DYPzZyg/exec';
   if(!url)throw Error('Deploy a web app running as the owner first.');
   const props=PropertiesService.getScriptProperties();
   const secret=props.getProperty('PERSONAL_SYNC_SECRET')||Utilities.getUuid()+Utilities.getUuid();
