@@ -1305,7 +1305,9 @@ async function syncSettings(){
     const s=await ledgerDb.syncStatus();
     el('syncHealth').innerHTML='<p>'+esc(s.active?'Event-driven sync active':'Sync setup pending')+'</p>'+
       '<p>Pending: '+esc(s.pending)+' · Failed: '+esc(s.failed)+' · Conflicts: '+esc(s.conflicts)+
-      ' · Sheet errors: '+esc(s.sheetFailures)+'</p>'+btn('Retry synchronization','retrySheetSync()',true);
+      ' · Sheet errors: '+esc(s.sheetFailures)+'</p>'+
+      (s.active?btn('Retry synchronization','retrySheetSync()',true):
+        '<p>The daily archive continues while event sync setup is pending.</p>');
   }catch(error){el('syncHealth').textContent=error.message;}
 }
 async function retrySheetSync(){
