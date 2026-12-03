@@ -571,10 +571,10 @@ function reportData(){
   const html='<div class="table"><table><thead><tr>'+m.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+m.records.map((row,r)=>'<tr class="'+(totals.has(r)?'reportTotal':first.has(r)?'reportGroup':'')+'">'+row.map((v,i)=>'<td>'+esc(m.moneyColumns.includes(i)?amount(v):v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
   el('result').innerHTML='<p class="sub">'+esc(Object.values(m.scope).join(' · '))+'</p>'+summary+'<div class="actions reportDownloads">'+btn('Download '+kind.toLowerCase()+' CSV','downloadReport()')+btn('Excel · highlighted','downloadReport(\'xlsx\')')+'</div>'+html;
 }
-function makeReportImage({book,periodLabel,asOf,opening,received,spent,income,expense,openingFunds,groups,postedCount,pending,basis}){
+function makeReportImage({book,periodLabel,asOf,opening,received,spent,income,expense,openingFunds,groups,summaryRows,postedCount,pending,basis}){
   const width=900,pad=52,inner=width-2*pad;
   const canvas=document.createElement('canvas'),scale=1.5;
-  canvas.width=width*scale;canvas.height=1230*scale;
+  canvas.width=width*scale;canvas.height=1600*scale;
   const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
   const ink='#26332e',muted='#68685c',navy='#184f49',violet='#28655a',teal='#175e57';
   const font=(size,weight=400)=>{ctx.font=weight+' '+size+'px Arial, sans-serif'};
@@ -616,20 +616,25 @@ function makeReportImage({book,periodLabel,asOf,opening,received,spent,income,ex
   }
   detail('Sources of income',income,sources,'No income recorded for this period.');
   detail('Expenditure by account',expense,uses,'No expenses recorded for this period.');
-  rect(pad,y-17,inner,60,'#e8e3d5');text('Surplus / (deficit)',pad+16,y+21,20,600,violet);
-  const result=money(income-expense);font(25,700);text(result,width-pad-16-ctx.measureText(result).width,y+22,25,700,violet);
-  y+=82;
+  if(summaryRows.length){
+    rect(pad,y-21,inner,48,'#e8e3d5');text('Account type summary',pad+16,y+10,23,700,violet);y+=60;
+    for(const [label,cents] of summaryRows){
+      const value=cents<0?'('+money(-cents/100)+')':money(cents/100);
+      text(label,pad+4,y,20,400,ink);font(22,600);text(value,width-pad-ctx.measureText(value).width,y,22,600,teal);y+=38;
+    }
+    y+=14;
+  }
   text('Amounts in Lao kip',pad,y,16,500,muted);
   const footer=postedCount+' posted  ·  '+pending+' balanced drafts '+(basis==='Posted only'?'excluded':'included');
   font(16);text(footer,width-pad-ctx.measureText(footer).width,y,16,400,muted);
   const cropped=document.createElement('canvas');cropped.width=canvas.width;cropped.height=Math.ceil((y+34)*scale);
   cropped.getContext('2d').drawImage(canvas,0,0);return cropped.toDataURL('image/png');
 }
-function accountActivity(entries,book,month,basis){
+function accountActivity(entries,book,month,basis,through=''){
   const accounts=new Map();
   let debitTotal=0,creditTotal=0,income=0,expense=0;
   for(const row of entries){
-    if(row.book!==book||(month&&!row.date.startsWith(month+'-')))continue;
+    if(row.book!==book||(month&&!row.date.startsWith(month+'-'))||(through&&row.date>through))continue;
     if(basis==='Posted only'&&row.sheetDraft)continue;
     const debit=Math.round((Number(row.debit)||0)*100),credit=Math.round((Number(row.credit)||0)*100);
     if(!debit&&!credit)continue;
@@ -657,7 +662,7 @@ function makeActivityImage(activity,periodLabel,basis,page){
   const last=page===pages-1,width=900,pad=42,line=42;
   const tableEnd=182+Math.max(1,rows.length)*line;
   const canvas=document.createElement('canvas');
-  canvas.width=width;canvas.height=tableEnd+(last?210:52);
+  canvas.width=width;canvas.height=tableEnd+(last?145+activity.summaryRows.length*36:52);
   const ctx=canvas.getContext('2d');
   const fill=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h)};
   const text=(value,x,y,size,maxWidth,color='#26332e',bold=false,align='left')=>{
@@ -687,31 +692,37 @@ function makeActivityImage(activity,periodLabel,basis,page){
   if(last){
     fill(0,tableEnd,width,52,'#e8eddf');
     columns('Report totals','',money(activity.debitTotal),money(activity.creditTotal),'',tableEnd+34,true);
-    const summary=[['Total income',activity.income],['Total expenses',activity.expense],['Surplus / (deficit)',activity.income-activity.expense]];
-    summary.forEach(([label,value],i)=>{
+    activity.summaryRows.forEach(([label,value],i)=>{
       const y=tableEnd+85+i*36;
       text(label,pad,y,22,400);
-      text(money(value),width-pad,y,24,390,'#184f49',i===2,'right');
+      text(money(value),width-pad,y,24,390,'#184f49',/Assets less liabilities/.test(label),'right');
     });
   }
   text('Page '+(page+1)+' of '+pages,width-pad,canvas.height-18,18,220,'#68685c',false,'right');
   return canvas.toDataURL('image/png');
 }
+function reportingToday(){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Vientiane',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+  return parts.year+'-'+parts.month+'-'+parts.day;
+}
 function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
   basis=basis||el('monthBasis')?.value||el('reportBasis')?.value||'All balanced entries';
   book=book||el('reportBook')?.value||el('scope').value||(data.books.includes(data.reportBook)?data.reportBook:data.books[0]);
-  month=month||data.today.slice(0,7);
+  const today=reportingToday();
+  month=month&&month<=today.slice(0,7)?month:today.slice(0,7);
+  const through=LedgerDownloads.monthEnd(month,today);
   const command='monthlyReport(el(\'monthBook\').value,el(\'monthPeriod\').value';
   const activityView=clean==='activity';
   const activityCommand=command+",'activity',el('monthBasis').value,el('activityPeriod').value==='All months'";
   const refresh=(activityView?activityCommand:command)+')';
   const activityPeriod=activityView?field('Period range','<select id="activityPeriod" onchange="'+refresh+'">'+options(['Selected month','All months'],overall?'All months':'Selected month')+'</select>'):'';
-  const controls='<div class="monthControls two" '+(clean===true?'hidden':'')+'>'+field('Ledger book','<select id="monthBook" onchange="'+refresh+'">'+options(data.books,book)+'</select>')+activityPeriod+field('Reporting month','<input id="monthPeriod" type="month" '+(activityView&&overall?'disabled':'')+' value="'+esc(month)+'" onchange="if(this.value)'+refresh+'">')+field('Entry status','<select id="monthBasis" onchange="'+refresh+'">'+options(['All balanced entries','Posted only'],basis)+'</select>')+'</div>';
+  const controls='<div class="monthControls two" '+(clean===true?'hidden':'')+'>'+field('Ledger book','<select id="monthBook" onchange="'+refresh+'">'+options(data.books,book)+'</select>')+activityPeriod+field('Reporting month','<input id="monthPeriod" type="month" max="'+today.slice(0,7)+'" '+(activityView&&overall?'disabled':'')+' value="'+esc(month)+'" onchange="if(this.value)'+refresh+'">')+field('Entry status','<select id="monthBasis" onchange="'+refresh+'">'+options(['All balanced entries','Posted only'],basis)+'</select>')+'</div>';
 
   const periodLabel=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'));
   const activityButton=btn('Account activity screenshot',command+",'activity')");
   if(activityView){
-    const activity=accountActivity(data.entries,book,overall?'':month,basis);
+    const activity=accountActivity(data.entries,book,overall?'':month,basis,overall?today:through);
+    activity.summaryRows=LedgerDownloads.classificationTotals(data.entries,{book,from:overall?'':month+'-01',to:overall?today:through,basis});
     const pages=Math.max(1,Math.ceil(activity.rows.length/activityRowsPerImage));
     const label=overall?'All months':periodLabel;
     const image=makeActivityImage(activity,label,basis,page);
@@ -725,12 +736,13 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
   const chart=chartFor(book),accountMap=new Map(chart.filter(a=>a.use==='Posting').map(a=>[a.code,a]));
   const groupMap=new Map(chart.filter(a=>a.use==='Group').map(a=>[a.code,a.name]));
   const entries=data.entries.filter(r=>r.book===book),included=entries.filter(r=>basis!=='Posted only'||!r.sheetDraft);
-  const period=r=>r.date.slice(0,7)===month,inMonth=included.filter(period);
+  const period=r=>r.date>=month+'-01'&&r.date<=through,inMonth=included.filter(period);
   const banks=included.filter(r=>accountMap.get(r.code)?.type==='Asset');
   const opening=banks.filter(r=>r.date.slice(0,7)<month).reduce((s,r)=>s+Math.round(r.debit*100)-Math.round(r.credit*100),0)/100;
   const movement=banks.filter(period),sum=(lines,side)=>lines.reduce((s,r)=>s+Math.round(r[side]*100),0)/100;
   const received=sum(movement,'debit'),spent=sum(movement,'credit');
   const income=-net(inMonth,'Income'),expense=net(inMonth,'Expense'),groups=new Map();
+  const summaryRows=LedgerDownloads.classificationTotals(data.entries,{book,from:month+'-01',to:through,basis});
   for(const r of inMonth){
     if(!['Income','Expense'].includes(r.type))continue;
     const parent=groupMap.get(accountMap.get(r.code)?.parent)||r.type;
@@ -740,7 +752,6 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
   }
   const metric=(label,value)=>'<div><small>'+esc(label)+'</small><b>'+esc(amount(value))+'</b></div>';
   const postedCount=groupEntries(inMonth.filter(r=>!r.sheetDraft)).reduce((total,[row])=>total+(row.entryCount||1),0),pending=new Set(entries.filter(r=>r.sheetDraft&&period(r)).map(r=>r.id)).size;
-  const latest=inMonth.reduce((max,r)=>r.date>max?r.date:max,'');
   const openingFunds=groupEntries(inMonth).reduce((total,lines)=>{
     if(lines[0].summary)return total+Number(lines[0].openingAmount||0);
     const bankLines=lines.filter(l=>accountMap.get(l.code)?.type==='Asset');
@@ -749,15 +760,16 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
     return total+Math.max(0,sum(bankLines,'debit')-sum(bankLines,'credit'));
   },0);
   const details=[...groups.values()].sort((a,b)=>b.type.localeCompare(a.type)||a.name.localeCompare(b.name)).map(g=>'<h4>'+esc(g.name)+'</h4>'+[...g.accounts].sort((a,b)=>a[0].localeCompare(b[0])).map(([name,c])=>'<div class="rline"><span>'+esc(name)+'</span><b>'+esc(amount(c/100))+'</b></div>').join('')).join('');
-  monthlyExport=LedgerDownloads.monthly(data,{book,month,basis});
+  monthlyExport=LedgerDownloads.monthly(data,{book,month,basis,today});
   const monthlyDownloads=btn('Download monthly report CSV','downloadMonthly()')+btn('Excel · highlighted',"downloadMonthly('xlsx')");
-  const sheet='<article class="statement"><div class="statementHead"><small>MONTHLY FINANCIAL REPORT</small><h2>'+esc(book)+'</h2><p>'+esc(periodLabel)+' · Lao kip</p></div>'+
+  const sheet='<article class="statement"><div class="statementHead"><small>MONTHLY FINANCIAL REPORT</small><h2>'+esc(book)+'</h2><p>'+esc(periodLabel)+' · Transactions through '+esc(displayDate(through))+' · Lao kip</p></div>'+
     '<section><h3>Asset movement</h3><div class="closing"><span>Closing asset balance</span><strong>'+esc(amount(opening+received-spent))+'</strong></div><div class="metrics">'+metric('Opening balance',opening)+metric('Asset additions',received)+metric('Asset reductions',spent)+'</div></section>'+
     '<section><h3>Income and expenditure</h3><div class="metrics">'+metric('Total income',income)+metric('Total expenditure',expense)+metric('Surplus / (deficit)',income-expense)+'</div></section>'+
     '<section><h3>Income and expenditure by account</h3>'+(details||'<p>No income or expenses for this selection.</p>')+'</section>'+
+    (summaryRows.length?'<section><h3>Account type summary</h3>'+summaryRows.map(([label,cents])=>'<div class="rline"><span>'+esc(label)+'</span><b>'+esc(cents<0?'('+amount(-cents/100)+')':amount(cents/100))+'</b></div>').join('')+'</section>':'')+
     '<footer>Posted entries: '+postedCount+(pending?' · '+(basis==='Posted only'?'Balanced drafts excluded: ':'Balanced drafts included: ')+pending:'')+'</footer></article>';
   if(clean){
-    const image=makeReportImage({book,periodLabel,asOf:displayDate(latest),opening,received,spent,income,expense,openingFunds,groups,postedCount,pending,basis});
+    const image=makeReportImage({book,periodLabel,asOf:displayDate(through),opening,received,spent,income,expense,openingFunds,groups,summaryRows,postedCount,pending,basis});
     const file=(book+'-'+month+'-financial-update.png').replace(/[^a-z0-9._-]/gi,'-');
     const actions='<div class="actions"><a class="link" download="'+esc(file)+'" href="'+image+'">Save report image</a>'+activityButton+monthlyDownloads+btn('Show controls',command+',false)')+'</div>';
     dialog('Monthly report',controls+'<img class="statementImage" src="'+image+'" alt="Monthly financial report for '+esc(book)+'. Closing asset balance: '+esc(amount(opening+received-spent))+'">'+actions);

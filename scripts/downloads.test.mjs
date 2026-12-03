@@ -36,6 +36,29 @@ test('each report has its own content and summary, ledger retains IDs and runnin
  const month=D.monthly(data,{book:'Personal',month:'2026-11',basis:'Posted only'});assert.equal(summary(month,'Opening asset balance (LAK)'),1000);assert.equal(summary(month,'Asset additions (LAK)'),702.03);assert.equal(summary(month,'Asset reductions (LAK)'),220.03);assert.equal(summary(month,'Closing asset balance (LAK)'),1482);assert.equal(month.scope.to,'2026-11-30');assert.equal(summary(month,'Net income / (loss) (LAK)'),482);
  const a=D.accounts(data,'Personal');assert.equal(summary(a,'Accounts'),6);assert(a.records.every(r=>r[0]==='Personal'));
 });
+test('monthly cutoff uses calendar end for finished months and today for the current month',()=>{
+ assert.equal(D.monthEnd('2026-11','2026-12-03'),'2026-11-30');
+ assert.equal(D.monthEnd('2026-12','2026-12-03'),'2026-12-03');
+ assert.equal(D.monthEnd('2028-02','2028-03-01'),'2028-02-29');
+ const future=[
+  {...data.entries[2],id:'later',date:'2026-11-29',debit:200,credit:0},
+  {...data.entries[3],id:'later',date:'2026-11-29',debit:0,credit:200}
+ ];
+ const sample={...data,entries:[...data.entries,...future]};
+ const current=D.monthly(sample,{book:'Personal',month:'2026-11',basis:'Posted only',today:'2026-11-05'});
+ assert.equal(current.scope.to,'2026-11-05');
+ assert.equal(summary(current,'Income (LAK)'),500);
+ assert.equal(summary(current,'Assets less liabilities (LAK)'),1482);
+ const finished=D.monthly(sample,{book:'Personal',month:'2026-11',basis:'Posted only',today:'2026-12-03'});
+ assert.equal(finished.scope.to,'2026-11-30');
+ assert.equal(summary(finished,'Income (LAK)'),700);
+ const categories=D.classificationTotals(data.entries,{book:'Personal',from:'2026-11-01',to:'2026-11-30',basis:'Posted only'});
+ assert.equal(categories.find(([name])=>name==='Assets (closing)')[1],148200);
+ assert.equal(categories.find(([name])=>name==='Income (period)')[1],50000);
+ assert.equal(categories.find(([name])=>name==='Expenses (period)')[1],1800);
+ assert.equal(categories.find(([name])=>name==='Equity (closing)')[1],100000);
+ assert(!categories.some(([name])=>name==='Liabilities (closing)'));
+});
 test('styled Excel is a real ZIP workbook, preserves text IDs and safely stores formula-like descriptions as text',async()=>{
  const m=D.journal([{...data.entries[0],id:'00123',memo:'=SUM(A1:A2)',lineMemo:'=SUM(A1:A2)'}],{book:'Personal'}),buffer=Buffer.from(await D.xlsx(m).arrayBuffer());
  const files=new Map();let p=0;while(buffer.readUInt32LE(p)===0x04034b50){const size=buffer.readUInt32LE(p+18),nameLength=buffer.readUInt16LE(p+26),extraLength=buffer.readUInt16LE(p+28),name=buffer.toString('utf8',p+30,p+30+nameLength),start=p+30+nameLength+extraLength;files.set(name,buffer.toString('utf8',start,start+size));p=start+size;}
