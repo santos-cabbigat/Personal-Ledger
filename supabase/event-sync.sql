@@ -204,11 +204,13 @@ begin
    select jsonb_build_object('accounts',(select coalesce(jsonb_agg(to_jsonb(a)),'[]'::jsonb) from ledger.accounts a),
      'entries',(select coalesce(jsonb_agg(to_jsonb(e)),'[]'::jsonb) from ledger.entries e),
      'links',(select coalesce(jsonb_agg(to_jsonb(l)),'[]'::jsonb) from ledger.sync_links l),
+     'pendingUpserts',(select coalesce(jsonb_agg(distinct q.entry_key),'[]'::jsonb) from ledger.sync_events q where q.operation='upsert'),
      'conflicts',(select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) from ledger.sync_conflicts x),
      'sheetFailures',(select coalesce(jsonb_agg(to_jsonb(f)),'[]'::jsonb) from ledger.sheet_sync_failures f)) into result;
    return result;
  when 'sheetUpsert' then return ledger.sheet_change(p);
  when 'sheetFail' then
+   delete from ledger.sheet_sync_failures where book=p->>'book' and entry_id=coalesce(p->>'id','');
    insert into ledger.sheet_sync_failures(book,entry_id,reason,record)
    values(p->>'book',coalesce(p->>'id',''),left(p->>'error',300),p->'record');
    return 'true';

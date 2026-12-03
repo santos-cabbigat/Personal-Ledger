@@ -24,7 +24,7 @@ function syncAccountMap_(sheet,book){
   const rows=sheet.getSheetByName('Accounts').getDataRange().getValues().slice(1);
   const map=new Map();
   for(const row of rows){if(row[0] && row[4]==='Posting' && row[5]===book)
-    map.set(String(row[0]),{code:String(row[0]),name:String(row[1]),type:String(row[2])});}
+    map.set(String(row[0]),{code:String(row[0]),value:row[0],name:String(row[1]),type:String(row[2])});}
   return map;
 }
 function syncMissingAccounts_(sheet){
@@ -45,10 +45,10 @@ function syncMissingAccounts_(sheet){
 }
 function syncCode_(chart,line){
   const exact=chart.get(String(line.code));
-  if(exact && exact.name===line.name && exact.type===line.type)return exact.code;
+  if(exact && exact.name===line.name && exact.type===line.type)return exact.value;
   const matches=[...chart.values()].filter(a=>a.name===line.name && a.type===line.type);
   if(matches.length!==1)throw Error('Map the posting account '+line.name+' in the Sheet first.');
-  return matches[0].code;
+  return matches[0].value;
 }
 function syncPosting_(rows){
   return JSON.stringify(rows.map(row=>[String(row[3]),Number(row[7]||0),Number(row[8]||0)]).sort((a,b)=>a[0].localeCompare(b[0])));
@@ -100,7 +100,12 @@ function syncJournal_(sheet,event){
   const occupied=last>1?tab.getRange(2,1,last-1,15).getValues():[];
   const start=occupied.reduce((row,cells,i)=>cells.some(value=>value!==''&&value!==null)?i+2:row,1)+1;
   if(tab.getMaxRows()<start+expected.length-1)tab.insertRowsAfter(tab.getMaxRows(),start+expected.length-1-tab.getMaxRows());
-  tab.getRange(start,1,expected.length,15).setValues(expected);
+  // Strict account pickers can reject programmatic writes when their list
+  // contains both text and numeric codes. Keep validation for manual edits.
+  const codeCells=tab.getRange(start,4,expected.length,1),rules=codeCells.getDataValidations();
+  codeCells.clearDataValidations();
+  try{tab.getRange(start,1,expected.length,15).setValues(expected);}
+  finally{codeCells.setDataValidations(rules);}
   tab.getRange(start,19,expected.length,1).setValues(expected.map(()=>[marker]));
   SpreadsheetApp.flush();
   if(syncPosting_(tab.getRange(start,1,expected.length,15).getValues())!==syncPosting_(expected))
@@ -194,10 +199,15 @@ function syncSheetBook_(sheet,book,actor){
   const snapshot=personalSyncRpc_('snapshot');
   const tab=sheet.getSheetByName(book);
   const view=syncSheetEntries_(sheet,book);
-  if(view.warnings.length)throw Error(view.warnings.join('; '));
+  // An incomplete row must not stop unrelated edits or deletions. Keep its ID
+  // visible to the comparison so a failed outbound write is never mistaken
+  // for a user deletion.
+  const rawIds=new Set(tab.getLastRow()>1?tab.getRange(2,1,tab.getLastRow()-1,1)
+    .getDisplayValues().map(row=>String(row[0]||'').trim()).filter(Boolean):[]);
   const entries=new Map(snapshot.entries.filter(e=>e.book===book&&!e.summary&&!e.abandoned).map(e=>[e.id,e]));
   const groups=view.entries;
-  let failed=false;
+  let failed=Boolean(view.warnings.length);
+  for(const warning of view.warnings)personalSyncRpc_('sheetFail',{book,id:warning.split(': ')[0].slice(book.length+3),error:warning});
   for(const [id,record] of groups){
     const prior=entries.get(id),current=record.current,marker=record.marker;
     const key=prior?.key;
@@ -216,8 +226,8 @@ function syncSheetBook_(sheet,book,actor){
     if(result.conflict){failed=true;continue;}
     PropertiesService.getScriptProperties().setProperty('SYNC_'+result.key,syncHash_(current));
   }
-  const seen=new Set(groups.keys());
-  for(const link of snapshot.links.filter(l=>l.book===book && !seen.has(l.id))){
+  const pending=new Set(snapshot.pendingUpserts||[]);
+  for(const link of snapshot.links.filter(l=>l.book===book && !rawIds.has(l.id) && !pending.has(l.entry_key))){
     if(!personalSyncRpc_('sheetDelete',{key:link.entry_key,revision:link.revision,book,id:link.id,actor}))failed=true;
   }
   if(!failed)personalSyncRpc_('clearSheetFailures',{book});

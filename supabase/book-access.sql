@@ -168,6 +168,13 @@ begin
    update ledger.entries set abandoned=true, revision=gen_random_uuid(),archived=null where key=(p->>'groupKey')::uuid and draft and not abandoned and revision=(p->>'revision')::uuid and ledger.book_allowed(book,true);
    if not found then raise exception 'Draft changed or is no longer available. Refresh the journal.'; end if;
    return 'true';
+ when 'deleteEntry' then
+   perform pg_advisory_xact_lock(382881,23);
+   update ledger.entries set abandoned=true, revision=gen_random_uuid(), archived=null
+   where key=(p->>'groupKey')::uuid and revision=(p->>'revision')::uuid
+     and not summary and not abandoned and ledger.book_allowed(book,true);
+   if not found then raise exception 'Entry changed or is no longer available. Refresh the journal.'; end if;
+   return 'true';
  when 'state' then return ledger.state();
  when 'postEntry' then return to_jsonb(ledger.post(p));
  when 'status' then

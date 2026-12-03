@@ -348,7 +348,19 @@ function canEdit(book){return editableBooks().includes(book);}
 function detail(index){
   const row=data.entries[index],lines=data.entries.filter(r=>(r.groupKey||r.id)===(row.groupKey||row.id));
   dialog('Journal entry','<b>'+esc(row.memo)+'</b><p class="sub">'+esc([row.book,displayDate(row.date)].filter(Boolean).join(' · '))+'</p>'+
-    ledgerTable(lines)+'<p class="sub">'+esc(row.by?'Posted by '+row.by:'Entered in Google Sheets')+'<br>'+esc(row.id)+'</p>'+(row.summary?'<p>Original entries are in Ledger Archive in your Google Sheet.</p>':!canEdit(row.book)?'':btn(row.sheetDraft?'Review & post sheet entry':'Edit entry','editEntry('+index+')',true)+(pages && row.sheetDraft?btn('Abandon draft','confirmAbandon('+index+')'):'')));
+    ledgerTable(lines)+'<p class="sub">'+esc(row.by?'Posted by '+row.by:'Entered in Google Sheets')+'<br>'+esc(row.id)+'</p>'+(row.summary?'<p>Original entries are in Ledger Archive in your Google Sheet.</p>':!canEdit(row.book)?'':btn(row.sheetDraft?'Review & post sheet entry':'Edit entry','editEntry('+index+')',true)+(pages?btn('Delete entry','confirmDeleteEntry('+index+')'):'')));
+}
+function confirmDeleteEntry(index){
+  const row=data.entries[index];
+  if(!row || row.summary || !canEdit(row.book))return;
+  dialog('Delete this entry?', '<p><b>'+esc(row.memo)+'</b></p><p>'+esc([row.book,row.id,displayDate(row.date)].join(' · '))+
+    '</p><p>The entry will leave the journal, balances, reports, and Google Sheet. Its revision history remains in the archive.</p>'+
+    btn('Keep entry','detail('+index+')')+btn('Delete entry','deleteEntry('+index+')',true));
+}
+function deleteEntry(index){
+  const row=data.entries[index];
+  if(!row || row.summary || !canEdit(row.book))return;
+  write('deleteEntry',[{groupKey:row.groupKey,revision:row.revision}],journals);
 }
 function confirmAbandon(index){
   const row=data.entries[index];
