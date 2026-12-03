@@ -26,7 +26,7 @@
 <script src="vendor/supabase.js"></script>
 <script src="personal-db.js?v=7"></script>
 <script src="access-email.js?v=4"></script>
-<script src="demo.js"></script><script src="report-downloads.js?v=3"></script><script>
+<script src="demo.js"></script><script src="report-downloads.js?v=4"></script><script>
 
 'use strict';
 const el=id=>document.getElementById(id);
@@ -589,7 +589,7 @@ function makeReportImage({book,periodLabel,asOf,opening,received,spent,income,ex
   rect(0,235,width,7,'#a8c7ad');
   let y=288;
   const available=(summaryRows.find(([label])=>label==='Funds available after liabilities')?.[1]||0)/100;
-  const liability=(summaryRows.find(([label])=>label==='Liabilities (closing)')?.[1]||0)/100;
+  const liability=(summaryRows.find(([label])=>label==='Liabilities at close')?.[1]||0)/100;
   text('Funds available after liabilities',pad,y,24,600,teal);fit(money(available),pad,y+65,inner,62,700,ink);
   y+=95;text('Closing assets '+money(opening+received-spent)+'  ·  Liabilities '+money(liability),pad,y,21,400,muted);
   y+=27;rect(pad,y,inner,98,'#e8eddf');
@@ -597,7 +597,7 @@ function makeReportImage({book,periodLabel,asOf,opening,received,spent,income,ex
   metrics.forEach(([label,n],i)=>{const x=pad+18+i*inner/3;text(label,x,y+34,18,400,muted);fit(money(n),x,y+72,inner/3-32,27,700,ink)});
   y+=145;
   const wrap=(value,size,max)=>{font(size);const lines=[];let line='';for(const word of value.split(' ')){if(line&&ctx.measureText(line+' '+word).width>max){lines.push(line);line=word}else line+=(line?' ':'')+word}if(line)lines.push(line);return lines};
-  const summary=openingFunds>0?'Asset additions include '+money(openingFunds)+' in opening funds brought forward.':'Net change in assets for '+periodLabel+'  ·  '+money(received-spent)+'.';
+  const summary=openingFunds>0?'Opening balance entry (equity): '+money(openingFunds)+'. This is not income.':'Net change in assets for '+periodLabel+'  ·  '+money(received-spent)+'.';
   for(const line of wrap(summary,22,inner)){text(line,pad,y,22,400,muted);y+=30}
   y+=24;
   const detail=(title,total,items,empty)=>{
@@ -619,14 +619,6 @@ function makeReportImage({book,periodLabel,asOf,opening,received,spent,income,ex
   }
   detail('Sources of income',income,sources,'No income recorded for this period.');
   detail('Expenditure by account',expense,uses,'No expenses recorded for this period.');
-  if(summaryRows.length){
-    rect(pad,y-21,inner,48,'#e8e3d5');text('Account type summary',pad+16,y+10,23,700,violet);y+=60;
-    for(const [label,cents] of summaryRows){
-      const value=cents<0?'('+money(-cents/100)+')':money(cents/100);
-      text(label,pad+4,y,20,400,ink);font(22,600);text(value,width-pad-ctx.measureText(value).width,y,22,600,teal);y+=38;
-    }
-    y+=14;
-  }
   text('Amounts in Lao kip',pad,y,16,500,muted);
   const footer=postedCount+' posted  ·  '+pending+' balanced drafts '+(basis==='Posted only'?'excluded':'included');
   font(16);text(footer,width-pad-ctx.measureText(footer).width,y,16,400,muted);
@@ -768,10 +760,9 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
   monthlyExport=LedgerDownloads.monthly(data,{book,month,basis,today});
   const monthlyDownloads=btn('Download monthly report CSV','downloadMonthly()')+btn('Excel · highlighted',"downloadMonthly('xlsx')");
   const sheet='<article class="statement"><div class="statementHead"><small>MONTHLY FINANCIAL REPORT</small><h2>'+esc(book)+'</h2><p>'+esc(periodLabel)+' · Transactions through '+esc(displayDate(through))+' · Lao kip</p></div>'+
-    '<section><h3>Asset movement</h3><div class="closing"><span>Funds available after liabilities</span><strong>'+esc(amount(available))+'</strong></div><p>Closing assets '+esc(amount(opening+received-spent))+' · Liabilities '+esc(amount(summaryValue('Liabilities (closing)')))+'</p><div class="metrics">'+metric('Opening asset balance',opening)+metric('Asset additions',received)+metric('Asset reductions',spent)+'</div></section>'+
+    '<section><h3>Asset movement</h3><div class="closing"><span>Funds available after liabilities</span><strong>'+esc(amount(available))+'</strong></div><p>Closing assets '+esc(amount(opening+received-spent))+' · Liabilities '+esc(amount(summaryValue('Liabilities at close')))+'</p><div class="metrics">'+metric('Opening asset balance',opening)+metric('Asset additions',received)+metric('Asset reductions',spent)+'</div></section>'+
     '<section><h3>Income and expenditure</h3><div class="metrics">'+metric('Total income',income)+metric('Total expenditure',expense)+metric('Surplus / (deficit)',income-expense)+'</div></section>'+
     '<section><h3>Income and expenditure by account</h3>'+(details||'<p>No income or expenses for this selection.</p>')+'</section>'+
-    (summaryRows.length?'<section><h3>Account type summary</h3>'+summaryRows.map(([label,cents])=>'<div class="rline"><span>'+esc(label)+'</span><b>'+esc(cents<0?'('+amount(-cents/100)+')':amount(cents/100))+'</b></div>').join('')+'</section>':'')+
     '<footer>Posted entries: '+postedCount+(pending?' · '+(basis==='Posted only'?'Balanced drafts excluded: ':'Balanced drafts included: ')+pending:'')+'</footer></article>';
   if(clean){
     const image=makeReportImage({book,periodLabel,asOf:displayDate(through),opening,received,spent,income,expense,openingFunds,groups,summaryRows,postedCount,pending,basis});
