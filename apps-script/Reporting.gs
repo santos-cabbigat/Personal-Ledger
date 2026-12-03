@@ -139,7 +139,8 @@ function buildMonthSheet_(sheet,initialBook){
   tab.setRowHeight(5,42);
   band('A6:D6','ASSET MOVEMENT',navy);
   tab.getRange('A7:D7').setValues([['Opening balance','Asset additions','Asset reductions','Closing asset balance']]).setFontColor(violet).setFontWeight('bold');
-  tab.getRange('A8:D8').setFormulas([['='+sum('I','prior','D','Asset')+'-'+sum('J','prior','D','Asset'),'='+sum('I','month','D','Asset'),'='+sum('J','month','D','Asset'),'=A8+B8-C8']]).setBackground('#f1ecdf').setFontSize(15).setFontWeight('bold');tab.getRange('D8').setBackground(aqua);tab.setRowHeight(8,39);
+  const openingEntry='('+sum('J','month','C','Opening balance')+'-'+sum('I','month','C','Opening balance')+')';
+  tab.getRange('A8:D8').setFormulas([['='+sum('I','prior','D','Asset')+'-'+sum('J','prior','D','Asset')+'+'+openingEntry,'='+sum('I','month','D','Asset')+'-'+openingEntry,'='+sum('J','month','D','Asset'),'=A8+B8-C8']]).setBackground('#f1ecdf').setFontSize(15).setFontWeight('bold');tab.getRange('D8').setBackground(aqua);tab.setRowHeight(8,39);
   tab.getRange('A9:D9').setValues([['Liabilities','','Funds available','']]).setFontColor(violet).setFontWeight('bold').setBackground(pale);
   tab.getRange('B9').setFormula('='+sum('J','closing','D','Liability')+'-'+sum('I','closing','D','Liability'));
   tab.getRange('D9').setFormula('=D8-B9');

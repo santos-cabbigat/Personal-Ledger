@@ -84,6 +84,22 @@ test('monthly funds reconcile opening balances, liabilities and period earnings'
  assert.equal(dec.length,4);
  assert(!dec.some(([label])=>label==='Liabilities at close'||label==='Opening balance (equity)'||label==='Reconciliation difference'));
 });
+test('opening equity entered in November is the November opening balance, not income or asset additions',()=>{
+ const book='Nurturing Support',date='2026-11-09';
+ const accounts=[['1100','Asset','Cash'],['3100','Equity','Opening balance'],['4100','Income','Contributions']]
+  .map(([code,type,name])=>({book,code,type,name,use:'Posting'}));
+ const line=(id,code,debit,credit)=>{const a=accounts.find(x=>x.code===code);return {id,book,date,code,name:a.name,type:a.type,debit,credit};};
+ const sample={books:[book],accounts,entries:[line('opening','1100',100000,0),line('opening','3100',0,100000),line('gift','1100',200000,0),line('gift','4100',0,200000)]};
+ const nov=D.monthly(sample,{book,month:'2026-11',basis:'Posted only',today:'2026-12-03'});
+ assert.equal(D.openingAssetAmount(sample.entries),10000000);
+ assert.equal(summary(nov,'Opening asset balance (LAK)'),100000);
+ assert.equal(summary(nov,'Asset additions (LAK)'),200000);
+ assert.equal(summary(nov,'Closing asset balance (LAK)'),300000);
+ assert.equal(summary(nov,'Income (LAK)'),200000);
+ const dec=D.monthly(sample,{book,month:'2026-12',basis:'Posted only',today:'2026-12-03'});
+ assert.equal(summary(dec,'Opening asset balance (LAK)'),300000);
+ assert.equal(summary(dec,'Asset additions (LAK)'),0);
+});
 test('styled Excel is a real ZIP workbook, preserves text IDs and safely stores formula-like descriptions as text',async()=>{
  const m=D.journal([{...data.entries[0],id:'00123',memo:'=SUM(A1:A2)',lineMemo:'=SUM(A1:A2)'}],{book:'Personal'}),buffer=Buffer.from(await D.xlsx(m).arrayBuffer());
  const files=new Map();let p=0;while(buffer.readUInt32LE(p)===0x04034b50){const size=buffer.readUInt32LE(p+18),nameLength=buffer.readUInt16LE(p+26),extraLength=buffer.readUInt16LE(p+28),name=buffer.toString('utf8',p+30,p+30+nameLength),start=p+30+nameLength+extraLength;files.set(name,buffer.toString('utf8',start,start+size));p=start+size;}

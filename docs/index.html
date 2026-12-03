@@ -26,7 +26,7 @@
 <script src="vendor/supabase.js"></script>
 <script src="personal-db.js?v=7"></script>
 <script src="access-email.js?v=4"></script>
-<script src="demo.js"></script><script src="report-downloads.js?v=4"></script><script>
+<script src="demo.js"></script><script src="report-downloads.js?v=5"></script><script>
 
 'use strict';
 const el=id=>document.getElementById(id);
@@ -733,9 +733,10 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
   const entries=data.entries.filter(r=>r.book===book),included=entries.filter(r=>basis!=='Posted only'||!r.sheetDraft);
   const period=r=>r.date>=month+'-01'&&r.date<=through,inMonth=included.filter(period);
   const banks=included.filter(r=>accountMap.get(r.code)?.type==='Asset');
-  const opening=banks.filter(r=>r.date.slice(0,7)<month).reduce((s,r)=>s+Math.round(r.debit*100)-Math.round(r.credit*100),0)/100;
+  const openingFunds=LedgerDownloads.openingAssetAmount(inMonth)/100;
+  const opening=banks.filter(r=>r.date.slice(0,7)<month).reduce((s,r)=>s+Math.round(r.debit*100)-Math.round(r.credit*100),0)/100+openingFunds;
   const movement=banks.filter(period),sum=(lines,side)=>lines.reduce((s,r)=>s+Math.round(r[side]*100),0)/100;
-  const received=sum(movement,'debit'),spent=sum(movement,'credit');
+  const received=sum(movement,'debit')-openingFunds,spent=sum(movement,'credit');
   const income=-net(inMonth,'Income'),expense=net(inMonth,'Expense'),groups=new Map();
   const summaryRows=LedgerDownloads.classificationTotals(data.entries,{book,from:month+'-01',to:through,basis});
   const summaryValue=label=>(summaryRows.find(([name])=>name===label)?.[1]||0)/100;
@@ -749,13 +750,6 @@ function monthlyReport(book,month,clean=false,basis,overall=false,page=0){
   }
   const metric=(label,value)=>'<div><small>'+esc(label)+'</small><b>'+esc(amount(value))+'</b></div>';
   const postedCount=groupEntries(inMonth.filter(r=>!r.sheetDraft)).reduce((total,[row])=>total+(row.entryCount||1),0),pending=new Set(entries.filter(r=>r.sheetDraft&&period(r)).map(r=>r.id)).size;
-  const openingFunds=groupEntries(inMonth).reduce((total,lines)=>{
-    if(lines[0].summary)return total+Number(lines[0].openingAmount||0);
-    const bankLines=lines.filter(l=>accountMap.get(l.code)?.type==='Asset');
-    const other=lines.filter(l=>accountMap.get(l.code)?.type!=='Asset');
-    if(!bankLines.length||!other.length||!other.every(l=>l.type==='Equity'&&/opening balance|beginning balance/i.test(l.name)))return total;
-    return total+Math.max(0,sum(bankLines,'debit')-sum(bankLines,'credit'));
-  },0);
   const details=[...groups.values()].sort((a,b)=>b.type.localeCompare(a.type)||a.name.localeCompare(b.name)).map(g=>'<h4>'+esc(g.name)+'</h4>'+[...g.accounts].sort((a,b)=>a[0].localeCompare(b[0])).map(([name,c])=>'<div class="rline"><span>'+esc(name)+'</span><b>'+esc(amount(c/100))+'</b></div>').join('')).join('');
   monthlyExport=LedgerDownloads.monthly(data,{book,month,basis,today});
   const monthlyDownloads=btn('Download monthly report CSV','downloadMonthly()')+btn('Excel · highlighted',"downloadMonthly('xlsx')");
