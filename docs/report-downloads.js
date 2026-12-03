@@ -52,18 +52,31 @@ function expense(entries,{book='',month}={}){const rows=entries.filter(r=>!r.she
 function monthEnd(month,today){const last=month+'-'+String(new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate()).padStart(2,'0');return today&&today<last?today:last;}
 function classificationTotals(entries,{book,from='',to='',basis='All balanced entries'}={}){
  const totals={Asset:0,Liability:0,Equity:0,Income:0,Expense:0};
+ const opening={Asset:0,Liability:0,Equity:0,Income:0,Expense:0};
  for(const r of entries){
   if(r.book!==book||(basis==='Posted only'&&r.sheetDraft)||(to&&r.date>to)||!(r.type in totals))continue;
-  if((r.type==='Income'||r.type==='Expense')&&from&&r.date<from)continue;
   const amount=cents(r.debit)-cents(r.credit);
-  totals[r.type]+=['Liability','Equity','Income'].includes(r.type)?-amount:amount;
+  const signed=['Liability','Equity','Income'].includes(r.type)?-amount:amount;
+  if(from&&r.date<from)opening[r.type]+=signed;
+  if((r.type==='Income'||r.type==='Expense')&&from&&r.date<from)continue;
+  totals[r.type]+=signed;
  }
+ const openingFunds=opening.Asset-opening.Liability;
+ const previousSurplus=opening.Income-opening.Expense;
+ const currentSurplus=totals.Income-totals.Expense;
+ const available=totals.Asset-totals.Liability;
+ const equityChange=totals.Equity-opening.Equity;
  const rows=[['Assets (closing)',totals.Asset],['Liabilities (closing)',totals.Liability],['Equity (closing)',totals.Equity],['Income (period)',totals.Income],['Expenses (period)',totals.Expense]];
- if(totals.Income||totals.Expense)rows.push(['Surplus / (deficit)',totals.Income-totals.Expense]);
- if(totals.Asset||totals.Liability)rows.push(['Assets less liabilities',totals.Asset-totals.Liability]);
+ if(from){
+  rows.push(['Opening funds after liabilities',openingFunds],['Prior accumulated surplus',previousSurplus],['Equity movement (period)',equityChange]);
+ }
+ if(totals.Income||totals.Expense)rows.push(['Surplus / (deficit)',currentSurplus]);
+ if(totals.Asset||totals.Liability)rows.push(['Funds available after liabilities',available]);
+ const difference=available-(openingFunds+equityChange+currentSurplus);
+ if(from&&difference)rows.push(['Reconciliation difference',difference]);
  return rows.filter(([,value])=>value!==0);
 }
-function monthly(data,{book,month,basis,today=data.today}){const from=month+'-01',to=monthEnd(month,today),m=financial(data,{kind:'Income and expenses',book,from,to,basis});m.name='Monthly financial report';m.scope.month=month;const assets=new Set(data.accounts.filter(a=>(a.book===undefined||a.book===book)&&a.use==='Posting'&&a.type==='Asset').map(a=>a.code)),all=data.entries.filter(r=>r.book===book&&(basis!=='Posted only'||!r.sheetDraft)),assetLines=all.filter(r=>assets.has(r.code)),inMonth=assetLines.filter(r=>r.date>=from&&r.date<=to),opening=net(assetLines.filter(r=>r.date<from));m.summary.unshift(['Opening asset balance (LAK)',opening/100],['Asset additions (LAK)',sum(inMonth,'debit')/100],['Asset reductions (LAK)',sum(inMonth,'credit')/100],['Closing asset balance (LAK)',(opening+net(inMonth))/100]);m.summary.push(...classificationTotals(data.entries,{book,from,to,basis}).filter(([label])=>!['Income (period)','Expenses (period)','Surplus / (deficit)'].includes(label)).map(([label,value])=>[label+' (LAK)',value/100]));m.summary.push(['Posted entries represented',count(all.filter(r=>!r.sheetDraft&&r.date>=from&&r.date<=to))],['Balanced draft groups',groups(all.filter(r=>r.sheetDraft&&r.date>=from&&r.date<=to)).length]);return m;}
+function monthly(data,{book,month,basis,today=data.today}){const from=month+'-01',to=monthEnd(month,today),m=financial(data,{kind:'Income and expenses',book,from,to,basis});m.name='Monthly financial report';m.scope.month=month;const assets=new Set(data.accounts.filter(a=>(a.book===undefined||a.book===book)&&a.use==='Posting'&&a.type==='Asset').map(a=>a.code)),all=data.entries.filter(r=>r.book===book&&(basis!=='Posted only'||!r.sheetDraft)),assetLines=all.filter(r=>assets.has(r.code)),inMonth=assetLines.filter(r=>r.date>=from&&r.date<=to),opening=net(assetLines.filter(r=>r.date<from));m.summary.unshift(['Opening asset balance (LAK)',opening/100],['Asset additions (LAK)',sum(inMonth,'debit')/100],['Asset reductions (LAK)',sum(inMonth,'credit')/100],['Closing asset balance (LAK)',(opening+net(inMonth))/100]);m.summary.push(...classificationTotals(data.entries,{book,from,to,basis}).filter(([label])=>!['Assets (closing)','Income (period)','Expenses (period)','Surplus / (deficit)'].includes(label)).map(([label,value])=>[label+' (LAK)',value/100]));m.summary.push(['Posted entries represented',count(all.filter(r=>!r.sheetDraft&&r.date>=from&&r.date<=to))],['Balanced draft groups',groups(all.filter(r=>r.sheetDraft&&r.date>=from&&r.date<=to)).length]);return m;}
 function rows(m){return [[m.name],...Object.entries(m.scope).map(([k,v])=>[{book:'Book',from:'From',to:'Through',basis:'Entry status',month:'Month'}[k]||k,v]),[],['Summary','Value'],...m.summary,[],m.headers,...m.records];}
 const xml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'');
 const column=n=>{let s='';for(n++;n;n=Math.floor(n/26)){n--;s=String.fromCharCode(65+n%26)+s;}return s;};

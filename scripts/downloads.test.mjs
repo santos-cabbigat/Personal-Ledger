@@ -48,7 +48,7 @@ test('monthly cutoff uses calendar end for finished months and today for the cur
  const current=D.monthly(sample,{book:'Personal',month:'2026-11',basis:'Posted only',today:'2026-11-05'});
  assert.equal(current.scope.to,'2026-11-05');
  assert.equal(summary(current,'Income (LAK)'),500);
- assert.equal(summary(current,'Assets less liabilities (LAK)'),1482);
+ assert.equal(summary(current,'Funds available after liabilities (LAK)'),1482);
  const finished=D.monthly(sample,{book:'Personal',month:'2026-11',basis:'Posted only',today:'2026-12-03'});
  assert.equal(finished.scope.to,'2026-11-30');
  assert.equal(summary(finished,'Income (LAK)'),700);
@@ -58,6 +58,30 @@ test('monthly cutoff uses calendar end for finished months and today for the cur
  assert.equal(categories.find(([name])=>name==='Expenses (period)')[1],1800);
  assert.equal(categories.find(([name])=>name==='Equity (closing)')[1],100000);
  assert(!categories.some(([name])=>name==='Liabilities (closing)'));
+});
+test('monthly funds reconcile opening balances, liabilities and period earnings',()=>{
+ const ledger={books:['Nurturing Support'],accounts:[],entries:[]};
+ const add=(date,type,debit,credit)=>ledger.entries.push({book:'Nurturing Support',date,type,debit,credit,sheetDraft:false});
+ add('2026-11-09','Asset',100000,0);add('2026-11-09','Equity',0,100000);
+ add('2026-11-12','Asset',4598000,0);add('2026-11-12','Income',0,4598000);
+ add('2026-11-18','Asset',700000,0);add('2026-11-18','Liability',0,700000);
+ add('2026-11-19','Expense',1001000,0);add('2026-11-19','Asset',0,1001000);
+ const nov=D.classificationTotals(ledger.entries,{book:'Nurturing Support',from:'2026-11-01',to:'2026-11-30',basis:'Posted only'});
+ assert.equal(nov.find(([label])=>label==='Assets (closing)')[1],439700000);
+ assert.equal(nov.find(([label])=>label==='Liabilities (closing)')[1],70000000);
+ assert.equal(nov.find(([label])=>label==='Funds available after liabilities')[1],369700000);
+ assert(!nov.some(([label])=>label==='Reconciliation difference'));
+ add('2026-12-02','Asset',1280000,0);add('2026-12-02','Income',0,1280000);
+ add('2026-12-02','Expense',1001000,0);add('2026-12-02','Asset',0,1001000);
+ add('2026-12-03','Liability',700000,0);add('2026-12-03','Asset',0,700000);
+ const dec=D.classificationTotals(ledger.entries,{book:'Nurturing Support',from:'2026-12-01',to:'2026-12-03',basis:'Posted only'});
+ const amount=label=>dec.find(([name])=>name===label)?.[1];
+ assert.equal(amount('Opening funds after liabilities'),369700000);
+ assert.equal(amount('Prior accumulated surplus'),359700000);
+ assert.equal(amount('Surplus / (deficit)'),27900000);
+ assert.equal(amount('Assets (closing)'),397600000);
+ assert.equal(amount('Funds available after liabilities'),397600000);
+ assert(!dec.some(([label])=>label==='Liabilities (closing)'||label==='Reconciliation difference'));
 });
 test('styled Excel is a real ZIP workbook, preserves text IDs and safely stores formula-like descriptions as text',async()=>{
  const m=D.journal([{...data.entries[0],id:'00123',memo:'=SUM(A1:A2)',lineMemo:'=SUM(A1:A2)'}],{book:'Personal'}),buffer=Buffer.from(await D.xlsx(m).arrayBuffer());

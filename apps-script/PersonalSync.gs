@@ -53,6 +53,15 @@ function syncCode_(chart,line){
 function syncPosting_(rows){
   return JSON.stringify(rows.map(row=>[String(row[3]),Number(row[7]||0),Number(row[8]||0)]).sort((a,b)=>a[0].localeCompare(b[0])));
 }
+function syncPostedStatus_(tab,positions,entry,rows){
+  if(entry.draft || !entry.poster)return false;
+  let changed=false;
+  positions.forEach((pos,index)=>{
+    if(!rows[index][9]){tab.getRange(pos,10).setValue(entry.poster);changed=true;}
+    if(!rows[index][11]){tab.getRange(pos,12).setValue(entry.key);changed=true;}
+  });
+  return changed;
+}
 function syncRows_(sheet,entry){
   const chart=syncAccountMap_(sheet,entry.book);
   return entry.lines.map(line=>[entry.id,new Date(entry.day+'T12:00:00Z'),line.reference||'',syncCode_(chart,line),line.name,line.type,
@@ -71,7 +80,11 @@ function syncJournal_(sheet,event){
   const stored=positions.map(pos=>String(tab.getRange(pos,19).getValue()||''));
   const expected=event.operation==='delete'?[]:syncRows_(sheet,entry);
   if(positions.length){
-    if(stored.every(x=>x===marker) && syncPosting_(current)===syncPosting_(expected))return;
+    if(stored.every(x=>x===marker) && syncPosting_(current)===syncPosting_(expected)){
+      if(syncPostedStatus_(tab,positions,entry,current))
+        props.setProperty('SYNC_'+entry.key,syncHash_(positions.map(pos=>tab.getRange(pos,1,1,15).getValues()[0])));
+      return;
+    }
     const previous=props.getProperty('SYNC_'+entry.key);
     const staged=props.getProperty('SYNC_INFLIGHT_'+entry.key)===marker;
     if(previous && previous!==syncHash_(current) && !staged)throw Error('Sheet entry '+entry.id+' changed. Review before replacing.');
@@ -79,8 +92,9 @@ function syncJournal_(sheet,event){
       throw Error('Existing Sheet entry '+entry.id+' differs. Review both versions.');
     if(!previous && event.operation==='delete')throw Error('Untracked Sheet entry '+entry.id+' cannot be deleted automatically.');
     if(event.operation!=='delete' && stored.every(x=>!x) && syncPosting_(current)===syncPosting_(expected)){
+      syncPostedStatus_(tab,positions,entry,current);
       for(const pos of positions)tab.getRange(pos,19).setValue(marker);
-      props.setProperty('SYNC_'+entry.key,syncHash_(current));
+      props.setProperty('SYNC_'+entry.key,syncHash_(positions.map(pos=>tab.getRange(pos,1,1,15).getValues()[0])));
       return; // Link the existing journal without changing its receipt or posted timestamp.
     }
     props.setProperty('SYNC_INFLIGHT_'+entry.key,marker);
@@ -212,7 +226,12 @@ function syncSheetBook_(sheet,book,actor){
     const prior=entries.get(id),current=record.current,marker=record.marker;
     const key=prior?.key;
     if(key && marker===key+'|'+prior.revision &&
-       PropertiesService.getScriptProperties().getProperty('SYNC_'+key)===syncHash_(current))continue;
+       PropertiesService.getScriptProperties().getProperty('SYNC_'+key)===syncHash_(current)){
+      if(syncPostedStatus_(tab,record.positions,prior,current))
+        PropertiesService.getScriptProperties().setProperty('SYNC_'+key,
+          syncHash_(record.positions.map(pos=>tab.getRange(pos,1,1,15).getValues()[0])));
+      continue;
+    }
     // Legacy rows without a marker are reconciled by the outbound queue. The
     // only unmarked groups uploaded here are genuinely absent from Supabase.
     if(prior && !marker)continue;
