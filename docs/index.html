@@ -441,22 +441,63 @@ function showSpending() {
 }
 function inBook(account,book){return account.book===undefined || account.book===book}
 function chartFor(book){return data.accounts.filter(a=>inBook(a,book))}
+let accountFilter={period:'All dates',from:'',to:''};
+function accountFilterLabel(){return accountFilter.period==='All dates'?'All dates':displayDate(accountFilter.from)+' – '+displayDate(accountFilter.to)}
+function openAccountFilter(){
+  const today=data.today||new Date().toISOString().slice(0,10);
+  dialog('Filter accounts',field('Period','<select id="accountPeriod" onchange="accountFilterFields()">'+options(['All dates','Monthly','Quarterly','Yearly','Custom date'],accountFilter.period)+'</select>')+
+    '<div id="accountDateFields"></div><div class="actions">'+btn('All dates','resetAccountFilter()')+btn('Apply filter','applyAccountFilter()',true)+'</div>');
+  accountFilterFields(accountFilter.from||today,accountFilter.to||today);
+}
+function accountFilterFields(from=data.today,to=data.today){
+  const period=el('accountPeriod').value,year=from.slice(0,4);
+  el('accountDateFields').innerHTML=period==='All dates'?'':period==='Monthly'?field('Month','<input id="accountMonth" type="month" value="'+esc(from.slice(0,7))+'">'):
+    period==='Custom date'?field('From','<input id="accountFrom" type="date" value="'+esc(from)+'">')+field('To','<input id="accountTo" type="date" value="'+esc(to)+'">'):
+    field('Year','<input id="accountYear" type="number" min="1" max="9999" value="'+esc(year)+'">')+(period==='Quarterly'?field('Quarter','<select id="accountQuarter">'+options(['1','2','3','4'],String(Math.ceil(Number(from.slice(5,7))/3)))+'</select>'):'');
+}
+function accountDateRange(period,value,quarter){
+  if(period==='All dates')return {from:'',to:''};
+  const year=Number(value.slice(0,4)),month=period==='Monthly'?Number(value.slice(5,7)):period==='Quarterly'?(Number(quarter)-1)*3+1:1;
+  const endMonth=month+(period==='Monthly'?0:period==='Quarterly'?2:11);
+  const leap=year%4===0&&(year%100!==0||year%400===0);
+  const last=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][endMonth-1];
+  return {from:value.slice(0,4)+'-'+String(month).padStart(2,'0')+'-01',to:value.slice(0,4)+'-'+String(endMonth).padStart(2,'0')+'-'+last};
+}
+function applyAccountFilter(){
+  const period=el('accountPeriod').value;
+  let range;
+  if(period==='Custom date')range={from:el('accountFrom').value,to:el('accountTo').value};
+  else {
+    const value=period==='Monthly'?el('accountMonth').value:period==='All dates'?'':el('accountYear').value.padStart(4,'0');
+    if(period!=='All dates'&&(!/^\d{4}(-\d{2})?$/.test(value)||Number(value.slice(0,4))<1)){el('err').textContent='Choose a valid month or year.';return;}
+    range=accountDateRange(period,value,el('accountQuarter')?.value);
+  }
+  if(period!=='All dates'&&(!range.from||!range.to||range.from>range.to)){el('err').textContent='Choose a valid start and end date.';return;}
+  accountFilter={period,...range};el('modal').close();accountsView();
+}
+function resetAccountFilter(){accountFilter={period:'All dates',from:'',to:''};el('modal').close();accountsView()}
+function accountRows(a,book){
+  const chart=chartFor(book),codes=new Set(a.use==='Posting'?[String(a.code)]:[]);
+  if(a.use==='Group'){
+    const parents=new Set([String(a.code)]);
+    for(let n=0;n<chart.length;n++){const previous=parents.size;for(const child of chart)if(parents.has(String(child.parent)))(child.use==='Group'?parents:codes).add(String(child.code));if(parents.size===previous)break;}
+  }
+  return data.entries.filter(r=>r.book===book&&codes.has(String(r.code))&&(!accountFilter.from||r.date>=accountFilter.from)&&(!accountFilter.to||r.date<=accountFilter.to)).sort((a,b)=>b.date.localeCompare(a.date));
+}
 function accountsView(chosen){
   if(!ready())return;
   const book=chosen||el('scope').value||data.books[0];
   const accounts=chartFor(book);
   el('scope').value=book;
-  workspace('Accounts','<select id="chartBook" hidden aria-label="Account book">'+options(data.books,book)+'</select>'+
+  workspace('Accounts','<div class="sectionHead"><span>'+esc(accountFilterLabel())+'</span>'+btn('Filter','openAccountFilter()')+'</div><select id="chartBook" hidden aria-label="Account book">'+options(data.books,book)+'</select>'+
     (accounts.map(a=>'<button class="item" onclick="accountDetail('+data.accounts.indexOf(a)+')"><strong>'+esc(a.code)+' · '+esc(a.name)+'</strong><br><small>'+esc([a.type,a.use,a.role,a.parent?'Parent '+a.parent:''].filter(Boolean).join(' · '))+'</small></button>').join('')||'<p>No accounts in this book yet.</p>'));
 }
 function accountDetail(i){
-  const a=data.accounts[i],book=el('chartBook').value,chart=chartFor(book),codes=new Set(a.use==='Posting'?[a.code]:[]);
-  if(a.use==='Group'){
-    const parents=new Set([a.code]);
-    for(let n=0;n<chart.length;n++){const previous=parents.size;for(const child of chart)if(parents.has(child.parent))(child.use==='Group'?parents:codes).add(child.code);if(parents.size===previous)break;}
-  }
-  dialog(a.name,entryList(groupEntries(data.entries.filter(r=>r.book===book && codes.has(r.code)))));
+  const a=data.accounts[i],book=el('chartBook').value,rows=accountRows(a,book);
+  const list=rows.map(row=>'<button class="item" onclick="detail('+data.entries.indexOf(row)+')"><span class="entry"><span class="entryText"><strong>'+esc(row.lineMemo||row.memo)+'</strong><small>'+esc([displayDate(row.date),row.id,row.reference,row.name].filter(Boolean).join(' · '))+'</small></span><span class="money">'+amount(Number(row.debit)||0)+' DR<br>'+amount(Number(row.credit)||0)+' CR</span></span></button>').join('');
+  dialog(a.name,'<p class="sub">'+esc(accountFilterLabel())+' · '+rows.length+' line(s)</p>'+(list||'<p class="empty">No entries for this selection.</p>'));
 }
+
 function acOptions(list,current){return list.map(a=>'<option value="'+esc(a.code)+'" '+(a.code===current?'selected':'')+'>'+esc(a.code)+' · '+esc(a.name)+'</option>').join('')}
 function newAccount(){
   const book=el('chartBook').value;

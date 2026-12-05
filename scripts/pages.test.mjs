@@ -187,3 +187,33 @@ test('public account activity shows movement across all account types for the se
   assert.equal(overall.rows.find(r=>r.code==='1102').change,500);
   assert.equal(context.accountActivity(entries,'Community','2025-11','Posted only').rows.length,0);
 });
+
+test('account drilldown defaults to all dates and filters nested groups without losing credit lines',()=>{
+  const app=read('docs/index.html').match(/<script>([\s\S]*?)<\/script>/)[1];
+  const context=vm.createContext({window:{addEventListener(){}},location:{search:''},URLSearchParams,
+    document:{getElementById:()=>({addEventListener(){}}),addEventListener(){},querySelectorAll:()=>[]},
+    ledgerDb:{call(){},session:()=>new Promise(()=>{})}});
+  vm.runInContext(app,context);
+  vm.runInContext(`data={accounts:[{code:'2000',use:'Group'},{code:'2100',parent:'2000',use:'Group'},{code:'2110',parent:'2100',use:'Posting'}],entries:[
+    {book:'Personal',code:2110,date:'2025-01-01',credit:70,debit:0},
+    {book:'Personal',code:'2110',date:'2026-11-30',credit:50,debit:0},
+    {book:'Personal',code:'2110',date:'2026-12-01',debit:20,credit:0},
+    {book:'Business',code:'2110',date:'2026-11-30',credit:99,debit:0}]}`,context);
+  assert.equal(vm.runInContext("accountRows(data.accounts[0],'Personal').length",context),3);
+  vm.runInContext("accountFilter={period:'Monthly',...accountDateRange('Monthly','2026-11')}",context);
+  assert.equal(vm.runInContext("accountRows(data.accounts[0],'Personal')[0].credit",context),50);
+  assert.equal(vm.runInContext("accountRows(data.accounts[2],'Personal').length",context),1);
+  for(const [period,value,quarter,from,to] of [
+    ['Monthly','2024-02',null,'2024-02-01','2024-02-29'],
+    ['Quarterly','2026','4','2026-10-01','2026-12-31'],
+    ['Yearly','2026',null,'2026-01-01','2026-12-31']]){
+    const range=context.accountDateRange(period,value,quarter);
+    assert.equal(range.from,from);assert.equal(range.to,to);
+  }
+  vm.runInContext("accountFilter={period:'Custom date',from:'2026-11-30',to:'2026-12-01'}",context);
+  assert.equal(vm.runInContext("accountRows(data.accounts[2],'Personal').length",context),2);
+  let html='';context.dialog=(_,value)=>html=value;
+  context.document.getElementById=()=>({value:"Personal"});
+  vm.runInContext("accountDetail(2)",context);
+  assert.match(html,/₭50 CR/);assert.match(html,/₭20 DR/);
+});
